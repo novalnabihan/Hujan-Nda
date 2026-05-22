@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "355580563547",
+    "project_id": "hujan-nda",
+    "storage_bucket": "hujan-nda.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:355580563547:android:b8e839996428c50b18af7e",
+        "android_client_info": {
+          "package_name": "com.example.hujan_nda"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCnv1rv9nQtCa8_RLnqH4z2W9AXisD9tJk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:355580563547:android:2787c52a332584b718af7e",
+        "android_client_info": {
+          "package_name": "com.raincheck.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCnv1rv9nQtCa8_RLnqH4z2W9AXisD9tJk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1,0 +1,116 @@
+# =========================
+# Flutter / Dart
+# =========================
+.dart_tool/
+.packages
+.pub/
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+.metadata
+.melos_tool/
+
+# Generated Dart files
+*.g.dart
+*.freezed.dart
+
+# Coverage
+coverage/
+
+# Logs
+*.log
+
+# =========================
+# Environment Variables
+# =========================
+.env
+.env.*
+!.env.example
+
+# =========================
+# Firebase
+# =========================
+
+# FlutterFire CLI generated
+firebase.json
+.firestore/
+.firebase/
+
+# Firebase debug logs
+firebase-debug.log
+firebase-debug.*.log
+
+# Google Services (optional)
+# Biasanya DI-COMMIT untuk app mobile production.
+# Kalau project private dan mau lebih aman bisa ignore.
+# Pilih salah satu approach.
+
+# Android
+# android/app/google-services.json
+
+# iOS
+# ios/Runner/GoogleService-Info.plist
+
+# =========================
+# Android
+# =========================
+android/.gradle/
+android/captures/
+android/local.properties
+android/**/GeneratedPluginRegistrant.java
+
+# Keystore
+*.jks
+*.keystore
+key.properties
+
+# Build outputs
+android/app/debug
+android/app/profile
+android/app/release
+
+# =========================
+# iOS
+# =========================
+ios/Pods/
+ios/.symlinks/
+ios/Flutter/Flutter.framework
+ios/Flutter/Flutter.podspec
+ios/Flutter/Generated.xcconfig
+ios/Flutter/ephemeral/
+
+# Xcode
+ios/Runner.xcworkspace/
+xcuserdata/
+*.xcuserstate
+
+# =========================
+# Web
+# =========================
+web/firebase-messaging-sw.js
+
+# =========================
+# VSCode
+# =========================
+.vscode/
+
+# =========================
+# IntelliJ / Android Studio
+# =========================
+.idea/
+*.iml
+
+# =========================
+# macOS
+# =========================
+.DS_Store
+
+# =========================
+# Windows
+# =========================
+Thumbs.db
+
+# =========================
+# Linux
+# =========================
+*.swp
