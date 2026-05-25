@@ -4,7 +4,7 @@ class Report {
   final String uid;
   final String displayName;
   final String condition;
-  final GeoPoint geopoint;
+  final GeoPoint geoPoint;
   final String geohash;
   final String areaName;
   final DateTime timestamp;
@@ -14,20 +14,20 @@ class Report {
     required this.uid,
     required this.displayName,
     required this.condition,
-    required this.geopoint,
+    required this.geoPoint,
     required this.geohash,
     required this.areaName,
     required this.timestamp,
     required this.expiresAt,
   });
 
-  factory Report.fromFirestore(DocumentSnapshot doc){
+  factory Report.fromFirestore(DocumentSnapshot<Map<String, dynamic>> doc){
     final data = doc.data() as Map<String, dynamic>;
     return Report(
       uid: data['uid'], 
       displayName: data['displanName'], 
       condition: data['condition'], 
-      geopoint: data['geopoint'], 
+      geoPoint: data['geo']['geopoint'] as GeoPoint, 
       geohash: data['geohash'], 
       areaName: data['areaName'], 
       timestamp: (data['timestamp'] as Timestamp).toDate(), 
@@ -41,7 +41,7 @@ class Report {
       'displayName' : displayName,
       'condition' : condition,
       'geo':{
-        'geopoint': geopoint,
+        'geopoint': geoPoint,
         'geoHash' : geohash,
       },
       'areaName' : areaName,

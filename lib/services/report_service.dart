@@ -28,7 +28,7 @@ class ReportService {
       uid: user.uid, 
       displayName: user.displayName ?? 'Anonim', 
       condition: condition, 
-      geopoint: GeoPoint(position.latitude, position.longitude), 
+      geoPoint: GeoPoint(position.latitude, position.longitude), 
       geohash: geoFirePoint.geohash, 
       areaName: areaName, 
       timestamp: now, 
