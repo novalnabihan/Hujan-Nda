@@ -1,33 +1,68 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:geoflutterfire_plus/geoflutterfire_plus.dart';
 import '../models/report.dart';
 
 class MapService {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
 
-  //stream laporan cuaca dalam radius x km dari center
-  Stream<List<Report>> getNearbyReports ({
+  Stream<List<Report>> getNearbyReports({
     required double lat,
     required double lng,
     double radiusKm = 10.0,
-  }){
-    final center = GeoFirePoint(GeoPoint(lat, lng));
+  }) {
+    print('MAP SERVICE KEJALAN');
+    print('CENTER: $lat, $lng | radiusKm: $radiusKm');
 
-    return GeoCollectionReference<Map<String, dynamic>>(
-      _firestore.collection('reports'),
-    ).subscribeWithin(
-      center: center, 
-      radiusInKm: radiusKm, 
-      field: 'geo',
-      geopointFrom: (data) => 
-        (data['geo']['geopoint'] as GeoPoint),
-        strictMode: true,
-    ).map((docs){
+    return _firestore.collection('reports').snapshots().map((snapshot) {
       final now = DateTime.now();
-      return docs
-          .map((doc) => Report.fromFirestore(doc))
+
+      print('FIRESTORE DOCS: ${snapshot.docs.length}');
+      print('NOW: $now');
+
+      final allReports = <Report>[];
+
+      for (final doc in snapshot.docs) {
+        try {
+          final data = doc.data();
+          print('RAW DOC ${doc.id}: $data');
+
+          final report = Report.fromFirestore(doc);
+
+          print(
+            'DOC -> ${report.displayName} | '
+            '${report.condition} | '
+            '${report.areaName} | '
+            'timestamp: ${report.timestamp} | '
+            'expiresAt: ${report.expiresAt} | '
+            'isAfter: ${report.expiresAt.isAfter(now)}',
+          );
+
+          allReports.add(report);
+        } catch (e, stackTrace) {
+          print('ERROR PARSE DOC ${doc.id}: $e');
+          print('DATA: ${doc.data()}');
+          print('STACK: $stackTrace');
+        }
+      }
+
+      final activeReports = allReports
           .where((report) => report.expiresAt.isAfter(now))
           .toList();
+
+      print('ACTIVE REPORTS: ${activeReports.length}');
+
+      for (final report in activeReports) {
+        print(
+          'ACTIVE -> ${report.displayName} | '
+          '${report.condition} | '
+          '${report.areaName} | '
+          '${report.geoPoint.latitude}, ${report.geoPoint.longitude}',
+        );
+      }
+
+      return activeReports;
+    }).handleError((error, stackTrace) {
+      print('STREAM ERROR: $error');
+      print('STREAM STACK: $stackTrace');
     });
   }
 }

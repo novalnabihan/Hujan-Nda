@@ -4,6 +4,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:geocoding/geocoding.dart';
 import 'package:geoflutterfire_plus/geoflutterfire_plus.dart';
 import '../models/report.dart';
+import 'dart:math';
 
 
 class ReportService {
@@ -40,6 +41,53 @@ class ReportService {
       .doc(user.uid)
       .set(report.toFirestore());
 
+  }
+
+  Future<void> seedDummyReports() async {
+    final batch = _firestore.batch();
+    final random = Random();
+
+    final basePosition = await _getCurrentLocation();
+    final now = DateTime.now();
+
+    final dummyNames = [
+      'Andi',
+      'Budi',
+      'Citra',
+      'Dewi',
+      'Eka',
+      'Fajar',
+      'Gina',
+      'Hana',
+    ];
+
+    final conditions = WeatherCondition.all;
+
+    for (int i = 0; i < 8; i++) {
+      final latOffset = (random.nextDouble() - 0.5) * 0.04;
+      final lngOffset = (random.nextDouble() - 0.5) * 0.04;
+
+      final lat = basePosition.latitude + latOffset;
+      final lng = basePosition.longitude + lngOffset;
+
+      final geoFirePoint = GeoFirePoint(GeoPoint(lat, lng));
+
+      final report = Report(
+        uid: 'dummy_user_$i',
+        displayName: dummyNames[i % dummyNames.length],
+        condition: conditions[random.nextInt(conditions.length)],
+        geoPoint: GeoPoint(lat, lng),
+        geohash: geoFirePoint.geohash,
+        areaName: 'Sekitar Kamu',
+        timestamp: now.subtract(Duration(minutes: random.nextInt(30))),
+        expiresAt: now.add(const Duration(minutes: 60)),
+      );
+
+      final docRef = _firestore.collection('reports').doc('dummy_user_$i');
+      batch.set(docRef, report.toFirestore());
+    }
+
+    await batch.commit();
   }
 
   Future<Position> _getCurrentLocation() async{

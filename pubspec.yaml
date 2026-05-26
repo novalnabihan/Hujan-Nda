@@ -20,7 +20,7 @@ dependencies:
 
   #location
   geolocator: ^13.0.4
-  geocoding: ^3.0.0
+  geocoding: ^4.0.0
 
   #geo query
   geoflutterfire_plus: ^0.0.32
