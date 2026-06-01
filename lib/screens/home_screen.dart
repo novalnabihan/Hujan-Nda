@@ -21,6 +21,7 @@ import '../widgets/cluster_detail_sheet.dart';
 import '../widgets/home_search_bar.dart';
 import '../widgets/report_detail_sheet.dart';
 import '../widgets/weather_filter_chips.dart';
+import 'public_contributor_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -42,6 +43,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   bool _isSubmitting = false;
   bool _isSearching = false;
+  bool _isReportSheetOpen = false;
   LatLng? _currentPosition;
   String _currentAreaLabel = 'lokasi ini';
   String _selectedFilter = 'semua';
@@ -253,7 +255,10 @@ class _HomeScreenState extends State<HomeScreen> {
       width: 72,
       height: 78,
       child: GestureDetector(
-        onTap: () => _showReportDetail(report),
+        onTap: () {
+          if (_isReportSheetOpen) return;
+          _showReportDetail(report);
+        },
         child: Column(
           children: [
             Container(
@@ -293,18 +298,47 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  void _showReportDetail(Report report) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+  Future<void> _showReportDetail(Report report) async {
+    if (!mounted || _isReportSheetOpen) return;
 
-      showModalBottomSheet(
+    setState(() {
+      _isReportSheetOpen = true;
+    });
+
+    try {
+      await showModalBottomSheet(
         context: context,
+        isScrollControlled: false,
         shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
         ),
-        builder: (_) => ReportDetailSheet(report: report),
+        builder: (_) => ReportDetailSheet(
+          report: report,
+          onContributorTap: () {
+            Navigator.pop(context);
+            _openContributorProfile(report);
+          },
+        ),
       );
-    });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isReportSheetOpen = false;
+        });
+      }
+    }
+  }
+
+  void _openContributorProfile(Report report) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => PublicContributorScreen(
+          contributorUid: report.uid,
+          displayNameFallback: report.displayName,
+        ),
+      ),
+    );
   }
 
   void _showClusterDetail(List<Marker> markers) {
@@ -477,7 +511,10 @@ class _HomeScreenState extends State<HomeScreen> {
                         initialCenter: _currentPosition!,
                         initialZoom: 13,
                         interactionOptions: const InteractionOptions(
-                          flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
+                          flags:
+                              InteractiveFlag.all &
+                              ~InteractiveFlag.rotate &
+                              ~InteractiveFlag.doubleTapZoom,
                         ),
                       ),
                       children: [

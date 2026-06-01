@@ -4,16 +4,19 @@ import '../utils/report_freshness_helper.dart';
 
 class ReportDetailSheet extends StatelessWidget {
   final Report report;
+  final VoidCallback onContributorTap;
 
   const ReportDetailSheet({
     super.key,
     required this.report,
+    required this.onContributorTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    final relativeTime =
-        ReportFreshnessHelper.formatRelativeTime(report.timestamp);
+    final relativeTime = ReportFreshnessHelper.formatRelativeTime(
+      report.timestamp,
+    );
 
     return Padding(
       padding: const EdgeInsets.all(24),
@@ -51,17 +54,28 @@ class ReportDetailSheet extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 16),
-          Text('Dilaporkan oleh: ${report.displayName}'),
+          Row(
+            children: [
+              const Text('Dilaporkan oleh: '),
+              GestureDetector(
+                onTap: onContributorTap,
+                child: Text(
+                  report.displayName,
+                  style: const TextStyle(
+                    color: Color(0xFF1A73E8),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
           Text(relativeTime),
           const SizedBox(height: 8),
           Text(
             'Berlaku hingga: '
             '${report.expiresAt.hour.toString().padLeft(2, '0')}:'
             '${report.expiresAt.minute.toString().padLeft(2, '0')}',
-            style: TextStyle(
-              color: Colors.grey[500],
-              fontSize: 12,
-            ),
+            style: TextStyle(color: Colors.grey[500], fontSize: 12),
           ),
           const SizedBox(height: 16),
         ],
