@@ -5,34 +5,22 @@ import 'package:flutter_map_marker_cluster/flutter_map_marker_cluster.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:geocoding/geocoding.dart';
-import '../services/cooldown_service.dart';
+import 'profile_screen.dart';
+import '../widgets/home_top_bar.dart';
 import '../models/report.dart';
+import '../models/weather_maker.dart';
 import '../services/auth_service.dart';
-import '../services/report_service.dart';
-import '../services/map_service.dart';
+import '../services/cooldown_service.dart';
 import '../services/debug_seed_service.dart';
+import '../services/map_service.dart';
+import '../services/report_service.dart';
 import '../utils/report_freshness_helper.dart';
+import '../utils/weather_condition_helper.dart';
 import '../widgets/area_summary_card.dart';
 import '../widgets/cluster_detail_sheet.dart';
 import '../widgets/home_search_bar.dart';
 import '../widgets/report_detail_sheet.dart';
 import '../widgets/weather_filter_chips.dart';
-
-class WeatherMarker extends Marker {
-  final Report report;
-  final String condition;
-
-  WeatherMarker({
-    required this.report,
-    required this.condition,
-    required super.point,
-    required super.width,
-    required super.height,
-    required super.child,
-    super.alignment,
-    super.rotate,
-  });
-}
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -72,6 +60,8 @@ class _HomeScreenState extends State<HomeScreen> {
     super.dispose();
   }
 
+  // ─── Location ────────────────────────────────────────────────────────────
+
   Future<void> _initLocation() async {
     try {
       final position = await Geolocator.getCurrentPosition(
@@ -110,8 +100,7 @@ class _HomeScreenState extends State<HomeScreen> {
       final results = await locationFromAddress(query);
 
       if (results.isNotEmpty) {
-        final result = results.first;
-        final target = LatLng(result.latitude, result.longitude);
+        final target = LatLng(results.first.latitude, results.first.longitude);
 
         setState(() {
           _currentPosition = target;
@@ -152,58 +141,75 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Future<void> _generateSeedReports() async {
-    if (_currentPosition == null) return;
+  // ─── Report ───────────────────────────────────────────────────────────────
 
-    try {
-      await _debugSeedService.seedWeatherReports(
-        centerLat: _currentPosition!.latitude,
-        centerLng: _currentPosition!.longitude,
-        count: 12,
+  void _showReportSheet() {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+
+      final remaining = await _cooldownService.getRemainingCooldown();
+
+      if (remaining != null) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Row(
+                children: [
+                  const Icon(
+                    Icons.timer_outlined,
+                    color: Colors.white,
+                    size: 18,
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Bisa lapor lagi dalam '
+                    '${_cooldownService.formatRemaining(remaining)}',
+                  ),
+                ],
+              ),
+              backgroundColor: Colors.orange.shade700,
+              duration: const Duration(seconds: 3),
+            ),
+          );
+        }
+        return;
+      }
+
+      showModalBottomSheet(
+        context: context,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        builder: (context) => Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Cuaca sekarang di tempatmu?',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 16),
+              ...WeatherCondition.all.map(
+                (condition) => ListTile(
+                  leading: Text(
+                    WeatherCondition.getEmoji(condition),
+                    style: const TextStyle(fontSize: 28),
+                  ),
+                  title: Text(WeatherCondition.getLabel(condition)),
+                  onTap: () {
+                    Navigator.pop(context);
+                    _submitReport(condition);
+                  },
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
+          ),
+        ),
       );
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Dummy cuaca berhasil digenerate'),
-            backgroundColor: Colors.green,
-          ),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Gagal generate seed: $e'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
-    }
-  }
-
-  Future<void> _clearSeedReports() async {
-    try {
-      await _debugSeedService.clearSeedReports();
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Dummy cuaca berhasil dihapus'),
-            backgroundColor: Colors.orange,
-          ),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Gagal hapus seed: $e'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
-    }
+    });
   }
 
   Future<void> _submitReport(String condition) async {
@@ -211,7 +217,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
     try {
       await _reportService.submitReport(condition);
-      await _cooldownService.recordSubmit(); // ← catat cooldown
+      await _cooldownService.recordSubmit();
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -236,6 +242,8 @@ class _HomeScreenState extends State<HomeScreen> {
       if (mounted) setState(() => _isSubmitting = false);
     }
   }
+
+  // ─── Marker ───────────────────────────────────────────────────────────────
 
   WeatherMarker _buildMarker(Report report) {
     return WeatherMarker(
@@ -299,60 +307,37 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
+  void _showClusterDetail(List<Marker> markers) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+
+      final reports = WeatherConditionHelper.extractReports(markers);
+      if (reports.isEmpty) return;
+
+      reports.sort((a, b) => b.timestamp.compareTo(a.timestamp));
+
+      final majority = WeatherConditionHelper.getMajority(reports);
+
+      showModalBottomSheet(
+        context: context,
+        isScrollControlled: true,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        builder: (_) => ClusterDetailSheet(
+          reports: reports,
+          majorityCondition: majority,
+          clusterColor: WeatherConditionHelper.getClusterColor(majority),
+        ),
+      );
+    });
+  }
+
+  // ─── Helpers ──────────────────────────────────────────────────────────────
+
   List<Report> _getFilteredReports(List<Report> reports) {
     if (_selectedFilter == 'semua') return reports;
     return reports.where((r) => r.condition == _selectedFilter).toList();
-  }
-
-  String _getMajorityCondition(List<Report> reports) {
-    if (reports.isEmpty) return '-';
-
-    final counts = <String, int>{};
-
-    for (final report in reports) {
-      counts[report.condition] = (counts[report.condition] ?? 0) + 1;
-    }
-
-    String majority = reports.first.condition;
-    int maxCount = counts[majority] ?? 0;
-
-    counts.forEach((condition, count) {
-      if (count > maxCount) {
-        majority = condition;
-        maxCount = count;
-      }
-    });
-
-    return majority;
-  }
-
-  String _getMajorityConditionFromReports(List<Report> reports) {
-    if (reports.isEmpty) return WeatherCondition.cerah;
-
-    final counts = <String, int>{};
-
-    for (final report in reports) {
-      counts[report.condition] = (counts[report.condition] ?? 0) + 1;
-    }
-
-    String majority = counts.keys.first;
-    int maxCount = counts[majority] ?? 0;
-
-    counts.forEach((condition, count) {
-      if (count > maxCount) {
-        majority = condition;
-        maxCount = count;
-      }
-    });
-
-    return majority;
-  }
-
-  List<Report> _extractReportsFromMarkers(List<Marker> markers) {
-    return markers
-        .whereType<WeatherMarker>()
-        .map((marker) => marker.report)
-        .toList();
   }
 
   String _getLatestUpdateText(List<Report> reports) {
@@ -373,6 +358,62 @@ class _HomeScreenState extends State<HomeScreen> {
         .reduce((a, b) => a.isAfter(b) ? a : b);
   }
 
+  // ─── Debug ────────────────────────────────────────────────────────────────
+
+  Future<void> _generateSeedReports() async {
+    if (_currentPosition == null) return;
+
+    try {
+      await _debugSeedService.seedWeatherReports(
+        centerLat: _currentPosition!.latitude,
+        centerLng: _currentPosition!.longitude,
+        count: 12,
+      );
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Dummy cuaca berhasil digenerate'),
+            backgroundColor: Colors.green,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Gagal generate seed: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _clearSeedReports() async {
+    try {
+      await _debugSeedService.clearSeedReports();
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Dummy cuaca berhasil dihapus'),
+            backgroundColor: Colors.orange,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Gagal hapus seed: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
+  }
+
   Future<void> _resetCooldown() async {
     await _cooldownService.resetCooldown();
 
@@ -386,199 +427,30 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  void _showReportSheet() {
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      if (!mounted) return;
-
-      final remaining = await _cooldownService.getRemainingCooldown();
-
-      if (remaining != null) {
-        final label = _cooldownService.formatRemaining(remaining);
-
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Row(
-                children: [
-                  const Icon(
-                    Icons.timer_outlined,
-                    color: Colors.white,
-                    size: 18,
-                  ),
-                  const SizedBox(width: 8),
-                  Text('Bisa lapor lagi dalam $label'),
-                ],
-              ),
-              backgroundColor: Colors.orange.shade700,
-              duration: const Duration(seconds: 3),
-            ),
-          );
-        }
-        return;
-      }
-
-      showModalBottomSheet(
-        context: context,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        ),
-        builder: (context) {
-          return Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Cuaca sekarang di tempatmu?',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 16),
-                ...WeatherCondition.all.map((condition) {
-                  return ListTile(
-                    leading: Text(
-                      WeatherCondition.getEmoji(condition),
-                      style: const TextStyle(fontSize: 28),
-                    ),
-                    title: Text(WeatherCondition.getLabel(condition)),
-                    onTap: () {
-                      Navigator.pop(context);
-                      _submitReport(condition);
-                    },
-                  );
-                }),
-                const SizedBox(height: 8),
-              ],
-            ),
-          );
-        },
-      );
-    });
+  void _openProfileScreen() {
+    Navigator.push(context, MaterialPageRoute(builder: (_) => ProfileScreen()));
   }
 
-  String _getMajorityConditionFromMarkers(List<Marker> markers) {
-    if (markers.isEmpty) return WeatherCondition.cerah;
-
-    final counts = <String, int>{};
-
-    for (final marker in markers) {
-      if (marker is WeatherMarker) {
-        final condition = marker.condition;
-        counts[condition] = (counts[condition] ?? 0) + 1;
-      }
-    }
-
-    if (counts.isEmpty) return WeatherCondition.cerah;
-
-    String majority = counts.keys.first;
-    int maxCount = counts[majority] ?? 0;
-
-    counts.forEach((condition, count) {
-      if (count > maxCount) {
-        majority = condition;
-        maxCount = count;
-      }
-    });
-
-    return majority;
-  }
-
-  Color _getSummaryColor(String condition) {
-    switch (condition) {
-      case WeatherCondition.cerah:
-        return Colors.orange;
-      case WeatherCondition.berawan:
-        return Colors.blueGrey;
-      case WeatherCondition.gerimis:
-        return Colors.lightBlue;
-      case WeatherCondition.hujan:
-        return Colors.blue;
-      case WeatherCondition.hujanLebat:
-        return Colors.indigo;
-      default:
-        return Colors.grey;
+  void _handleDebugMenu(String value) {
+    switch (value) {
+      case 'seed':
+        _generateSeedReports();
+        break;
+      case 'clear':
+        _clearSeedReports();
+        break;
+      case 'reset_cooldown':
+        _resetCooldown();
+        break;
     }
   }
 
-  Color _getClusterColor(String condition) {
-    switch (condition) {
-      case WeatherCondition.cerah:
-        return const Color(0xFFF5B301);
-      case WeatherCondition.berawan:
-        return const Color(0xFF90A4AE);
-      case WeatherCondition.gerimis:
-        return const Color(0xFF4FC3F7);
-      case WeatherCondition.hujan:
-        return const Color(0xFF1E88E5);
-      case WeatherCondition.hujanLebat:
-        return const Color(0xFF3949AB);
-      default:
-        return Colors.grey;
-    }
-  }
-
-  void _showClusterDetail(List<Marker> markers) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-
-      final reports = _extractReportsFromMarkers(markers);
-      if (reports.isEmpty) return;
-
-      reports.sort((a, b) => b.timestamp.compareTo(a.timestamp));
-
-      final majority = _getMajorityConditionFromReports(reports);
-
-      showModalBottomSheet(
-        context: context,
-        isScrollControlled: true,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-        ),
-        builder: (_) => ClusterDetailSheet(
-          reports: reports,
-          majorityCondition: majority,
-          clusterColor: _getClusterColor(majority),
-        ),
-      );
-    });
-  }
+  // ─── Build ────────────────────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('RainCheck'),
-        actions: [
-          if (kDebugMode)
-            PopupMenuButton<String>(
-              icon: const Icon(Icons.bug_report_outlined),
-              onSelected: (value) {
-                if (value == 'seed') {
-                  _generateSeedReports();
-                } else if (value == 'clear') {
-                  _clearSeedReports();
-                } else if (value == 'reset_coldown') {
-                  _resetCooldown();
-                }
-              },
-              itemBuilder: (context) => const [
-                PopupMenuItem(
-                  value: 'seed',
-                  child: Text('Generate Seed Cuaca'),
-                ),
-                PopupMenuItem(value: 'clear', child: Text('Hapus Seed Dummy')),
-                PopupMenuItem(
-                  child: Text('Reset Cooldown'),
-                  value: 'reset_cooldown',
-                ),
-              ],
-            ),
-          IconButton(
-            icon: const Icon(Icons.logout),
-            onPressed: () => _authService.signOut(),
-          ),
-        ],
-      ),
+      backgroundColor: const Color(0xFFF6F8FB),
       body: _currentPosition == null
           ? const Center(child: CircularProgressIndicator())
           : StreamBuilder<List<Report>>(
@@ -589,10 +461,13 @@ class _HomeScreenState extends State<HomeScreen> {
               builder: (context, snapshot) {
                 final allReports = snapshot.data ?? [];
                 final reports = _getFilteredReports(allReports);
-                final majorityCondition = _getMajorityCondition(reports);
-                final latestUpdateText = _getLatestUpdateText(reports);
-                final latestTimestamp = _getLatestTimestamp(reports);
-                final summaryColor = _getSummaryColor(majorityCondition);
+                final majority = WeatherConditionHelper.getMajority(
+                  reports,
+                  fallback: '-',
+                );
+                final summaryColor = WeatherConditionHelper.getSummaryColor(
+                  majority,
+                );
 
                 return Stack(
                   children: [
@@ -621,15 +496,17 @@ class _HomeScreenState extends State<HomeScreen> {
                             maxZoom: 15,
                             disableClusteringAtZoom: 15,
                             markers: reports.map(_buildMarker).toList(),
-                            onClusterTap: (node) {
-                              _showClusterDetail(node.markers);
-                            },
+                            onClusterTap: (node) =>
+                                _showClusterDetail(node.markers),
                             builder: (context, markers) {
-                              final majority = _getMajorityConditionFromMarkers(
-                                markers,
-                              );
-                              final color = _getClusterColor(majority);
-                              final emoji = WeatherCondition.getEmoji(majority);
+                              final markerMajority =
+                                  WeatherConditionHelper.getMajorityFromMarkers(
+                                    markers,
+                                  );
+                              final color =
+                                  WeatherConditionHelper.getClusterColor(
+                                    markerMajority,
+                                  );
 
                               return Container(
                                 decoration: BoxDecoration(
@@ -652,7 +529,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                     mainAxisAlignment: MainAxisAlignment.center,
                                     children: [
                                       Text(
-                                        emoji,
+                                        WeatherCondition.getEmoji(
+                                          markerMajority,
+                                        ),
                                         style: const TextStyle(fontSize: 15),
                                       ),
                                       Text(
@@ -702,6 +581,13 @@ class _HomeScreenState extends State<HomeScreen> {
                         padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
                         child: Column(
                           children: [
+                            HomeTopBar(
+                              activeAreaLabel: _currentAreaLabel,
+                              onProfileTap: _openProfileScreen,
+                              onLogoutTap: () => _authService.signOut(),
+                              onDebugSelected: _handleDebugMenu,
+                            ),
+                            const SizedBox(height: 12),
                             HomeSearchBar(
                               controller: _searchController,
                               isSearching: _isSearching,
@@ -711,22 +597,18 @@ class _HomeScreenState extends State<HomeScreen> {
                             WeatherFilterChips(
                               options: _filterOptions,
                               selectedFilter: _selectedFilter,
-                              onSelected: (value) {
-                                setState(() {
-                                  _selectedFilter = value;
-                                });
-                              },
+                              onSelected: (value) =>
+                                  setState(() => _selectedFilter = value),
                             ),
                             const SizedBox(height: 10),
-                            const SizedBox(height: 12),
                             AreaSummaryCard(
                               reports: reports,
                               selectedFilter: _selectedFilter,
                               currentAreaLabel: _currentAreaLabel,
-                              majorityCondition: majorityCondition,
-                              latestUpdateText: latestUpdateText,
+                              majorityCondition: majority,
+                              latestUpdateText: _getLatestUpdateText(reports),
                               summaryColor: summaryColor,
-                              latestTimestamp: latestTimestamp,
+                              latestTimestamp: _getLatestTimestamp(reports),
                             ),
                           ],
                         ),
