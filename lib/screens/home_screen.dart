@@ -1,13 +1,38 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:flutter_map_marker_cluster/flutter_map_marker_cluster.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:geocoding/geocoding.dart';
+import '../services/cooldown_service.dart';
+import '../models/report.dart';
 import '../services/auth_service.dart';
 import '../services/report_service.dart';
 import '../services/map_service.dart';
-import '../models/report.dart';
+import '../services/debug_seed_service.dart';
+import '../utils/report_freshness_helper.dart';
+import '../widgets/area_summary_card.dart';
+import '../widgets/cluster_detail_sheet.dart';
+import '../widgets/home_search_bar.dart';
+import '../widgets/report_detail_sheet.dart';
+import '../widgets/weather_filter_chips.dart';
+
+class WeatherMarker extends Marker {
+  final Report report;
+  final String condition;
+
+  WeatherMarker({
+    required this.report,
+    required this.condition,
+    required super.point,
+    required super.width,
+    required super.height,
+    required super.child,
+    super.alignment,
+    super.rotate,
+  });
+}
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -20,15 +45,20 @@ class _HomeScreenState extends State<HomeScreen> {
   final AuthService _authService = AuthService();
   final ReportService _reportService = ReportService();
   final MapService _mapService = MapService();
+  final DebugSeedService _debugSeedService = DebugSeedService();
   final MapController _mapController = MapController();
-  final User? _user = FirebaseAuth.instance.currentUser;
-
   final TextEditingController _searchController = TextEditingController();
+  final CooldownService _cooldownService = kDebugMode
+      ? CooldownService(duration: const Duration(seconds: 30))
+      : CooldownService(duration: const Duration(minutes: 5));
 
   bool _isSubmitting = false;
   bool _isSearching = false;
   LatLng? _currentPosition;
   String _currentAreaLabel = 'lokasi ini';
+  String _selectedFilter = 'semua';
+
+  List<String> get _filterOptions => ['semua', ...WeatherCondition.all];
 
   @override
   void initState() {
@@ -58,13 +88,14 @@ class _HomeScreenState extends State<HomeScreen> {
         _mapController.move(target, 13);
       }
     } catch (_) {
-      final fallback = const LatLng(-5.1477, 119.4327); // Makassar
+      final fallback = const LatLng(-5.1477, 119.4327);
 
       if (mounted) {
         setState(() {
           _currentPosition = fallback;
           _currentAreaLabel = 'Makassar';
         });
+        _mapController.move(fallback, 13);
       }
     }
   }
@@ -121,43 +152,58 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  void _showReportSheet() {
-    showModalBottomSheet(
-      context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (context) {
-        return Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Cuaca sekarang di tempatmu?',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 16),
-              ...WeatherCondition.all.map((condition) {
-                return ListTile(
-                  leading: Text(
-                    WeatherCondition.getEmoji(condition),
-                    style: const TextStyle(fontSize: 28),
-                  ),
-                  title: Text(WeatherCondition.getLabel(condition)),
-                  onTap: () {
-                    Navigator.pop(context);
-                    _submitReport(condition);
-                  },
-                );
-              }),
-              const SizedBox(height: 8),
-            ],
+  Future<void> _generateSeedReports() async {
+    if (_currentPosition == null) return;
+
+    try {
+      await _debugSeedService.seedWeatherReports(
+        centerLat: _currentPosition!.latitude,
+        centerLng: _currentPosition!.longitude,
+        count: 12,
+      );
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Dummy cuaca berhasil digenerate'),
+            backgroundColor: Colors.green,
           ),
         );
-      },
-    );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Gagal generate seed: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _clearSeedReports() async {
+    try {
+      await _debugSeedService.clearSeedReports();
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Dummy cuaca berhasil dihapus'),
+            backgroundColor: Colors.orange,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Gagal hapus seed: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
   }
 
   Future<void> _submitReport(String condition) async {
@@ -165,6 +211,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
     try {
       await _reportService.submitReport(condition);
+      await _cooldownService.recordSubmit(); // ← catat cooldown
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -190,8 +237,10 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Marker _buildMarker(Report report) {
-    return Marker(
+  WeatherMarker _buildMarker(Report report) {
+    return WeatherMarker(
+      report: report,
+      condition: report.condition,
       point: LatLng(report.geoPoint.latitude, report.geoPoint.longitude),
       width: 72,
       height: 78,
@@ -237,61 +286,22 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _showReportDetail(Report report) {
-    showModalBottomSheet(
-      context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (context) {
-        final difference = DateTime.now().difference(report.timestamp);
-        final minsAgo = difference.inMinutes;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
 
-        return Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Text(
-                    WeatherCondition.getEmoji(report.condition),
-                    style: const TextStyle(fontSize: 40),
-                  ),
-                  const SizedBox(width: 16),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        WeatherCondition.getLabel(report.condition),
-                        style: const TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      Text(
-                        report.areaName,
-                        style: TextStyle(color: Colors.grey[600]),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              Text('Dilaporkan oleh: ${report.displayName}'),
-              Text('$minsAgo menit yang lalu'),
-              Text(
-                'Berlaku hingga: '
-                '${report.expiresAt.hour.toString().padLeft(2, '0')}:'
-                '${report.expiresAt.minute.toString().padLeft(2, '0')}',
-                style: TextStyle(color: Colors.grey[500], fontSize: 12),
-              ),
-              const SizedBox(height: 16),
-            ],
-          ),
-        );
-      },
-    );
+      showModalBottomSheet(
+        context: context,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        builder: (_) => ReportDetailSheet(report: report),
+      );
+    });
+  }
+
+  List<Report> _getFilteredReports(List<Report> reports) {
+    if (_selectedFilter == 'semua') return reports;
+    return reports.where((r) => r.condition == _selectedFilter).toList();
   }
 
   String _getMajorityCondition(List<Report> reports) {
@@ -316,6 +326,35 @@ class _HomeScreenState extends State<HomeScreen> {
     return majority;
   }
 
+  String _getMajorityConditionFromReports(List<Report> reports) {
+    if (reports.isEmpty) return WeatherCondition.cerah;
+
+    final counts = <String, int>{};
+
+    for (final report in reports) {
+      counts[report.condition] = (counts[report.condition] ?? 0) + 1;
+    }
+
+    String majority = counts.keys.first;
+    int maxCount = counts[majority] ?? 0;
+
+    counts.forEach((condition, count) {
+      if (count > maxCount) {
+        majority = condition;
+        maxCount = count;
+      }
+    });
+
+    return majority;
+  }
+
+  List<Report> _extractReportsFromMarkers(List<Marker> markers) {
+    return markers
+        .whereType<WeatherMarker>()
+        .map((marker) => marker.report)
+        .toList();
+  }
+
   String _getLatestUpdateText(List<Report> reports) {
     if (reports.isEmpty) return 'Belum ada update';
 
@@ -323,13 +362,125 @@ class _HomeScreenState extends State<HomeScreen> {
         .map((r) => r.timestamp)
         .reduce((a, b) => a.isAfter(b) ? a : b);
 
-    final diff = DateTime.now().difference(latest);
+    return ReportFreshnessHelper.formatRelativeTime(latest);
+  }
 
-    if (diff.inMinutes < 1) return 'Baru saja';
-    if (diff.inMinutes < 60) return '${diff.inMinutes} menit lalu';
-    if (diff.inHours < 24) return '${diff.inHours} jam lalu';
+  DateTime? _getLatestTimestamp(List<Report> reports) {
+    if (reports.isEmpty) return null;
 
-    return '${diff.inDays} hari lalu';
+    return reports
+        .map((r) => r.timestamp)
+        .reduce((a, b) => a.isAfter(b) ? a : b);
+  }
+
+  Future<void> _resetCooldown() async {
+    await _cooldownService.resetCooldown();
+
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Cooldown direset, bisa lapor sekarang'),
+          backgroundColor: Colors.green,
+        ),
+      );
+    }
+  }
+
+  void _showReportSheet() {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+
+      final remaining = await _cooldownService.getRemainingCooldown();
+
+      if (remaining != null) {
+        final label = _cooldownService.formatRemaining(remaining);
+
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Row(
+                children: [
+                  const Icon(
+                    Icons.timer_outlined,
+                    color: Colors.white,
+                    size: 18,
+                  ),
+                  const SizedBox(width: 8),
+                  Text('Bisa lapor lagi dalam $label'),
+                ],
+              ),
+              backgroundColor: Colors.orange.shade700,
+              duration: const Duration(seconds: 3),
+            ),
+          );
+        }
+        return;
+      }
+
+      showModalBottomSheet(
+        context: context,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        builder: (context) {
+          return Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Cuaca sekarang di tempatmu?',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 16),
+                ...WeatherCondition.all.map((condition) {
+                  return ListTile(
+                    leading: Text(
+                      WeatherCondition.getEmoji(condition),
+                      style: const TextStyle(fontSize: 28),
+                    ),
+                    title: Text(WeatherCondition.getLabel(condition)),
+                    onTap: () {
+                      Navigator.pop(context);
+                      _submitReport(condition);
+                    },
+                  );
+                }),
+                const SizedBox(height: 8),
+              ],
+            ),
+          );
+        },
+      );
+    });
+  }
+
+  String _getMajorityConditionFromMarkers(List<Marker> markers) {
+    if (markers.isEmpty) return WeatherCondition.cerah;
+
+    final counts = <String, int>{};
+
+    for (final marker in markers) {
+      if (marker is WeatherMarker) {
+        final condition = marker.condition;
+        counts[condition] = (counts[condition] ?? 0) + 1;
+      }
+    }
+
+    if (counts.isEmpty) return WeatherCondition.cerah;
+
+    String majority = counts.keys.first;
+    int maxCount = counts[majority] ?? 0;
+
+    counts.forEach((condition, count) {
+      if (count > maxCount) {
+        majority = condition;
+        maxCount = count;
+      }
+    });
+
+    return majority;
   }
 
   Color _getSummaryColor(String condition) {
@@ -349,12 +500,79 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  Color _getClusterColor(String condition) {
+    switch (condition) {
+      case WeatherCondition.cerah:
+        return const Color(0xFFF5B301);
+      case WeatherCondition.berawan:
+        return const Color(0xFF90A4AE);
+      case WeatherCondition.gerimis:
+        return const Color(0xFF4FC3F7);
+      case WeatherCondition.hujan:
+        return const Color(0xFF1E88E5);
+      case WeatherCondition.hujanLebat:
+        return const Color(0xFF3949AB);
+      default:
+        return Colors.grey;
+    }
+  }
+
+  void _showClusterDetail(List<Marker> markers) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+
+      final reports = _extractReportsFromMarkers(markers);
+      if (reports.isEmpty) return;
+
+      reports.sort((a, b) => b.timestamp.compareTo(a.timestamp));
+
+      final majority = _getMajorityConditionFromReports(reports);
+
+      showModalBottomSheet(
+        context: context,
+        isScrollControlled: true,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        builder: (_) => ClusterDetailSheet(
+          reports: reports,
+          majorityCondition: majority,
+          clusterColor: _getClusterColor(majority),
+        ),
+      );
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         title: const Text('RainCheck'),
         actions: [
+          if (kDebugMode)
+            PopupMenuButton<String>(
+              icon: const Icon(Icons.bug_report_outlined),
+              onSelected: (value) {
+                if (value == 'seed') {
+                  _generateSeedReports();
+                } else if (value == 'clear') {
+                  _clearSeedReports();
+                } else if (value == 'reset_coldown') {
+                  _resetCooldown();
+                }
+              },
+              itemBuilder: (context) => const [
+                PopupMenuItem(
+                  value: 'seed',
+                  child: Text('Generate Seed Cuaca'),
+                ),
+                PopupMenuItem(value: 'clear', child: Text('Hapus Seed Dummy')),
+                PopupMenuItem(
+                  child: Text('Reset Cooldown'),
+                  value: 'reset_cooldown',
+                ),
+              ],
+            ),
           IconButton(
             icon: const Icon(Icons.logout),
             onPressed: () => _authService.signOut(),
@@ -369,9 +587,11 @@ class _HomeScreenState extends State<HomeScreen> {
                 lng: _currentPosition!.longitude,
               ),
               builder: (context, snapshot) {
-                final reports = snapshot.data ?? [];
+                final allReports = snapshot.data ?? [];
+                final reports = _getFilteredReports(allReports);
                 final majorityCondition = _getMajorityCondition(reports);
                 final latestUpdateText = _getLatestUpdateText(reports);
+                final latestTimestamp = _getLatestTimestamp(reports);
                 final summaryColor = _getSummaryColor(majorityCondition);
 
                 return Stack(
@@ -381,6 +601,9 @@ class _HomeScreenState extends State<HomeScreen> {
                       options: MapOptions(
                         initialCenter: _currentPosition!,
                         initialZoom: 13,
+                        interactionOptions: const InteractionOptions(
+                          flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
+                        ),
                       ),
                       children: [
                         TileLayer(
@@ -389,8 +612,63 @@ class _HomeScreenState extends State<HomeScreen> {
                           subdomains: const ['a', 'b', 'c', 'd'],
                           userAgentPackageName: 'com.raincheck.app',
                         ),
-                        MarkerLayer(
-                          markers: reports.map(_buildMarker).toList(),
+                        MarkerClusterLayerWidget(
+                          options: MarkerClusterLayerOptions(
+                            maxClusterRadius: 45,
+                            size: const Size(58, 58),
+                            alignment: Alignment.center,
+                            padding: const EdgeInsets.all(50),
+                            maxZoom: 15,
+                            disableClusteringAtZoom: 15,
+                            markers: reports.map(_buildMarker).toList(),
+                            onClusterTap: (node) {
+                              _showClusterDetail(node.markers);
+                            },
+                            builder: (context, markers) {
+                              final majority = _getMajorityConditionFromMarkers(
+                                markers,
+                              );
+                              final color = _getClusterColor(majority);
+                              final emoji = WeatherCondition.getEmoji(majority);
+
+                              return Container(
+                                decoration: BoxDecoration(
+                                  color: color,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: Colors.white,
+                                    width: 3,
+                                  ),
+                                  boxShadow: const [
+                                    BoxShadow(
+                                      color: Colors.black26,
+                                      blurRadius: 8,
+                                      offset: Offset(0, 4),
+                                    ),
+                                  ],
+                                ),
+                                child: Center(
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Text(
+                                        emoji,
+                                        style: const TextStyle(fontSize: 15),
+                                      ),
+                                      Text(
+                                        markers.length.toString(),
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
                         ),
                         MarkerLayer(
                           markers: [
@@ -419,151 +697,36 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                       ],
                     ),
-
                     SafeArea(
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
                         child: Column(
                           children: [
-                            Container(
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(16),
-                                boxShadow: const [
-                                  BoxShadow(
-                                    color: Colors.black12,
-                                    blurRadius: 10,
-                                    offset: Offset(0, 4),
-                                  ),
-                                ],
-                              ),
-                              child: Row(
-                                children: [
-                                  const SizedBox(width: 12),
-                                  const Icon(Icons.search, color: Colors.grey),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: TextField(
-                                      controller: _searchController,
-                                      textInputAction: TextInputAction.search,
-                                      onSubmitted: (_) => _searchLocation(),
-                                      decoration: const InputDecoration(
-                                        hintText: 'Cari lokasi tujuan...',
-                                        border: InputBorder.none,
-                                      ),
-                                    ),
-                                  ),
-                                  _isSearching
-                                      ? const Padding(
-                                          padding: EdgeInsets.all(12),
-                                          child: SizedBox(
-                                            width: 18,
-                                            height: 18,
-                                            child: CircularProgressIndicator(
-                                              strokeWidth: 2,
-                                            ),
-                                          ),
-                                        )
-                                      : IconButton(
-                                          icon: const Icon(
-                                            Icons.arrow_forward_rounded,
-                                          ),
-                                          onPressed: _searchLocation,
-                                        ),
-                                ],
-                              ),
+                            HomeSearchBar(
+                              controller: _searchController,
+                              isSearching: _isSearching,
+                              onSearch: _searchLocation,
                             ),
                             const SizedBox(height: 12),
-                            Container(
-                              width: double.infinity,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                                vertical: 14,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(18),
-                                boxShadow: const [
-                                  BoxShadow(
-                                    color: Colors.black12,
-                                    blurRadius: 10,
-                                    offset: Offset(0, 4),
-                                  ),
-                                ],
-                              ),
-                              child: reports.isEmpty
-                                  ? Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          'Belum ada laporan aktif di area $_currentAreaLabel',
-                                          style: const TextStyle(
-                                            fontSize: 14,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 4),
-                                        Text(
-                                          'Coba cari area lain atau jadi yang pertama melaporkan.',
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            color: Colors.grey[600],
-                                          ),
-                                        ),
-                                      ],
-                                    )
-                                  : Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          '${reports.length} laporan aktif di area $_currentAreaLabel',
-                                          style: const TextStyle(
-                                            fontSize: 14,
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 8),
-                                        Row(
-                                          children: [
-                                            Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: 10,
-                                                    vertical: 6,
-                                                  ),
-                                              decoration: BoxDecoration(
-                                                color: summaryColor.withOpacity(
-                                                  0.12,
-                                                ),
-                                                borderRadius:
-                                                    BorderRadius.circular(999),
-                                              ),
-                                              child: Text(
-                                                '${WeatherCondition.getEmoji(majorityCondition)} Mayoritas ${WeatherCondition.getLabel(majorityCondition)}',
-                                                style: TextStyle(
-                                                  fontSize: 12,
-                                                  fontWeight: FontWeight.w600,
-                                                  color: summaryColor,
-                                                ),
-                                              ),
-                                            ),
-                                            const SizedBox(width: 8),
-                                            Expanded(
-                                              child: Text(
-                                                'Update terbaru $latestUpdateText',
-                                                style: TextStyle(
-                                                  fontSize: 12,
-                                                  color: Colors.grey[700],
-                                                ),
-                                                overflow: TextOverflow.ellipsis,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ],
-                                    ),
+                            WeatherFilterChips(
+                              options: _filterOptions,
+                              selectedFilter: _selectedFilter,
+                              onSelected: (value) {
+                                setState(() {
+                                  _selectedFilter = value;
+                                });
+                              },
+                            ),
+                            const SizedBox(height: 10),
+                            const SizedBox(height: 12),
+                            AreaSummaryCard(
+                              reports: reports,
+                              selectedFilter: _selectedFilter,
+                              currentAreaLabel: _currentAreaLabel,
+                              majorityCondition: majorityCondition,
+                              latestUpdateText: latestUpdateText,
+                              summaryColor: summaryColor,
+                              latestTimestamp: latestTimestamp,
                             ),
                           ],
                         ),
