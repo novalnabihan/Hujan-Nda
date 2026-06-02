@@ -39,7 +39,7 @@ class _HomeScreenState extends State<HomeScreen> {
   final TextEditingController _searchController = TextEditingController();
   final CooldownService _cooldownService = kDebugMode
       ? CooldownService(duration: const Duration(seconds: 30))
-      : CooldownService(duration: const Duration(minutes: 5));
+      : CooldownService(duration: const Duration(minutes: 30));
 
   bool _isSubmitting = false;
   bool _isSearching = false;
@@ -219,7 +219,6 @@ class _HomeScreenState extends State<HomeScreen> {
 
     try {
       await _reportService.submitReport(condition);
-      await _cooldownService.recordSubmit();
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

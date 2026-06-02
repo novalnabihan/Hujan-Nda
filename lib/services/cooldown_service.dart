@@ -5,24 +5,24 @@ class CooldownService {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   final Duration duration;
 
-  CooldownService({this.duration = const Duration(minutes: 5)});
+  CooldownService({this.duration = const Duration(minutes: 30)});
 
   String get _userId => FirebaseAuth.instance.currentUser?.uid ?? '';
 
-  DocumentReference get _docRef =>
-      _firestore.collection('cooldowns').doc(_userId);
+  DocumentReference<Map<String, dynamic>> get _userRef =>
+      _firestore.collection('users').doc(_userId);
 
-  /// Kembalikan sisa cooldown. Null berarti boleh submit.
   Future<Duration?> getRemainingCooldown() async {
     if (_userId.isEmpty) return null;
 
-    final doc = await _docRef.get();
+    final doc = await _userRef.get();
     if (!doc.exists) return null;
 
-    final data = doc.data() as Map<String, dynamic>?;
+    final data = doc.data();
     if (data == null) return null;
 
-    final lastReport = (data['lastReportAt'] as Timestamp?)?.toDate();
+    final lastReportRaw = data['last_report_at'];
+    final lastReport = lastReportRaw is Timestamp ? lastReportRaw.toDate() : null;
     if (lastReport == null) return null;
 
     final elapsed = DateTime.now().difference(lastReport);
@@ -31,24 +31,24 @@ class CooldownService {
     return remaining > Duration.zero ? remaining : null;
   }
 
-  /// Panggil setelah laporan berhasil disubmit.
   Future<void> recordSubmit() async {
     if (_userId.isEmpty) return;
 
-    await _docRef.set({
-      'lastReportAt': FieldValue.serverTimestamp(),
-      'userId': _userId,
+    await _userRef.set({
+      'user_id': _userId,
+      'last_report_at': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
   }
 
-  /// Hanya untuk debug mode: reset cooldown user saat ini.
   Future<void> resetCooldown() async {
     if (_userId.isEmpty) return;
 
-    await _docRef.delete();
+    await _userRef.set({
+      'user_id': _userId,
+      'last_report_at': null,
+    }, SetOptions(merge: true));
   }
 
-  /// Format sisa waktu jadi string yang user-friendly.
   String formatRemaining(Duration remaining) {
     final minutes = remaining.inMinutes;
     final seconds = remaining.inSeconds % 60;

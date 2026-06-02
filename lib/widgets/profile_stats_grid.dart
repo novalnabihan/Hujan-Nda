@@ -2,15 +2,20 @@ import 'package:flutter/material.dart';
 
 class ProfileStatsGrid extends StatelessWidget {
   final int totalReports;
-  final int reportsThisWeek;
   final String dominantArea;
+  final double consistencyRate;
 
   const ProfileStatsGrid({
     super.key,
     required this.totalReports,
-    required this.reportsThisWeek,
     required this.dominantArea,
+    required this.consistencyRate,
   });
+
+  String _formatConsistency(double value) {
+    final percentage = (value * 100).round();
+    return '$percentage%';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -26,8 +31,8 @@ class ProfileStatsGrid extends StatelessWidget {
         const SizedBox(width: 10),
         Expanded(
           child: _StatCard(
-            label: '7 hari',
-            value: reportsThisWeek.toString(),
+            label: 'Konsistensi',
+            value: _formatConsistency(consistencyRate),
             accent: const Color(0xFF34A853),
           ),
         ),

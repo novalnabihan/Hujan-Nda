@@ -4,63 +4,93 @@ class Report {
   final String uid;
   final String id;
   final String displayName;
+  final String? userInitials;
   final String condition;
   final GeoPoint geoPoint;
   final String geohash;
   final String areaName;
   final DateTime timestamp;
   final DateTime expiresAt;
+  final bool? isConsistent;
 
   Report({
     this.id = '',
     required this.uid,
     required this.displayName,
+    this.userInitials,
     required this.condition,
     required this.geoPoint,
     required this.geohash,
     required this.areaName,
     required this.timestamp,
     required this.expiresAt,
+    this.isConsistent,
   });
 
   factory Report.fromFirestore(DocumentSnapshot<Map<String, dynamic>> doc) {
     final data = doc.data() ?? {};
-    final geo = (data['geo'] as Map<String, dynamic>?) ?? {};
 
-    final geoPoint = geo['geopoint'] as GeoPoint? ?? const GeoPoint(0, 0);
-    final geoHash = (geo['geoHash'] ?? '').toString();
+    final geoLegacy = (data['geo'] as Map<String, dynamic>?) ?? {};
+    final geoPoint =
+        data['coordinates'] is GeoPoint
+            ? data['coordinates'] as GeoPoint
+            : geoLegacy['geopoint'] is GeoPoint
+            ? geoLegacy['geopoint'] as GeoPoint
+            : const GeoPoint(0, 0);
+
+    final geohash =
+        data['geohash']?.toString() ??
+        geoLegacy['geoHash']?.toString() ??
+        '';
 
     final timestampRaw = data['timestamp'];
-    final expiresAtRaw = data['expiresAt'];
+    final expiresAtRaw = data['expires_at'] ?? data['expiresAt'];
 
     return Report(
-      id: doc.id,
-      uid: (data['uid'] ?? '').toString(),
-      displayName: (data['displayName'] ?? 'Tanpa Nama').toString(),
+      id: (data['report_id'] ?? doc.id).toString(),
+      uid: (data['user_id'] ?? data['uid'] ?? '').toString(),
+      displayName:
+          (data['display_name'] ?? data['displayName'] ?? 'Tanpa Nama')
+              .toString(),
+      userInitials: data['user_initials']?.toString(),
       condition: (data['condition'] ?? WeatherCondition.cerah).toString(),
       geoPoint: geoPoint,
-      geohash: geoHash,
-      areaName: (data['areaName'] ?? 'Lokasi tidak diketahui').toString(),
-      timestamp: timestampRaw is Timestamp
-          ? timestampRaw.toDate()
-          : DateTime.now(),
-      expiresAt: expiresAtRaw is Timestamp
-          ? expiresAtRaw.toDate()
-          : DateTime.now(),
+      geohash: geohash,
+      areaName:
+          (data['area_name'] ?? data['areaName'] ?? 'Lokasi tidak diketahui')
+              .toString(),
+      timestamp:
+          timestampRaw is Timestamp ? timestampRaw.toDate() : DateTime.now(),
+      expiresAt:
+          expiresAtRaw is Timestamp ? expiresAtRaw.toDate() : DateTime.now(),
+      isConsistent: data['is_consistent'] is bool
+          ? data['is_consistent'] as bool
+          : null,
     );
   }
 
   Map<String, dynamic> toFirestore() {
     return {
+      'report_id': id,
+      'user_id': uid,
+      'display_name': displayName,
+      'user_initials': userInitials,
+      'condition': condition,
+      'coordinates': geoPoint,
+      'geohash': geohash,
+      'area_name': areaName,
+      'timestamp': Timestamp.fromDate(timestamp),
+      'expires_at': Timestamp.fromDate(expiresAt),
+      'is_consistent': isConsistent,
+
+      // transitional compatibility fields
       'uid': uid,
       'displayName': displayName,
-      'condition': condition,
       'geo': {
         'geopoint': geoPoint,
         'geoHash': geohash,
       },
       'areaName': areaName,
-      'timestamp': Timestamp.fromDate(timestamp),
       'expiresAt': Timestamp.fromDate(expiresAt),
     };
   }
