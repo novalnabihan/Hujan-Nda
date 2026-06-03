@@ -35,8 +35,8 @@ class Report {
         data['coordinates'] is GeoPoint
             ? data['coordinates'] as GeoPoint
             : geoLegacy['geopoint'] is GeoPoint
-            ? geoLegacy['geopoint'] as GeoPoint
-            : const GeoPoint(0, 0);
+                ? geoLegacy['geopoint'] as GeoPoint
+                : const GeoPoint(0, 0);
 
     final geohash =
         data['geohash']?.toString() ??
@@ -82,16 +82,6 @@ class Report {
       'timestamp': Timestamp.fromDate(timestamp),
       'expires_at': Timestamp.fromDate(expiresAt),
       'is_consistent': isConsistent,
-
-      // transitional compatibility fields
-      'uid': uid,
-      'displayName': displayName,
-      'geo': {
-        'geopoint': geoPoint,
-        'geoHash': geohash,
-      },
-      'areaName': areaName,
-      'expiresAt': Timestamp.fromDate(expiresAt),
     };
   }
 }

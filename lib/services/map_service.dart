@@ -1,68 +1,45 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:latlong2/latlong.dart';
+
 import '../models/report.dart';
 
 class MapService {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+  final Distance _distance = const Distance();
 
   Stream<List<Report>> getNearbyReports({
     required double lat,
     required double lng,
     double radiusKm = 10.0,
   }) {
-    print('MAP SERVICE KEJALAN');
-    print('CENTER: $lat, $lng | radiusKm: $radiusKm');
+    final center = LatLng(lat, lng);
 
-    return _firestore.collection('reports').snapshots().map((snapshot) {
-      final now = DateTime.now();
+    return _firestore
+        .collection('reports')
+        .where('expires_at', isGreaterThan: Timestamp.now())
+        .orderBy('expires_at')
+        .snapshots()
+        .map((snapshot) {
+          final reports = snapshot.docs
+              .map((doc) => Report.fromFirestore(doc))
+              .where((report) {
+                final reportPoint = LatLng(
+                  report.geoPoint.latitude,
+                  report.geoPoint.longitude,
+                );
 
-      print('FIRESTORE DOCS: ${snapshot.docs.length}');
-      print('NOW: $now');
+                final distanceInMeters = _distance.as(
+                  LengthUnit.Meter,
+                  center,
+                  reportPoint,
+                );
 
-      final allReports = <Report>[];
+                return distanceInMeters <= radiusKm * 1000;
+              })
+              .toList();
 
-      for (final doc in snapshot.docs) {
-        try {
-          final data = doc.data();
-          print('RAW DOC ${doc.id}: $data');
-
-          final report = Report.fromFirestore(doc);
-
-          print(
-            'DOC -> ${report.displayName} | '
-            '${report.condition} | '
-            '${report.areaName} | '
-            'timestamp: ${report.timestamp} | '
-            'expiresAt: ${report.expiresAt} | '
-            'isAfter: ${report.expiresAt.isAfter(now)}',
-          );
-
-          allReports.add(report);
-        } catch (e, stackTrace) {
-          print('ERROR PARSE DOC ${doc.id}: $e');
-          print('DATA: ${doc.data()}');
-          print('STACK: $stackTrace');
-        }
-      }
-
-      final activeReports = allReports
-          .where((report) => report.expiresAt.isAfter(now))
-          .toList();
-
-      print('ACTIVE REPORTS: ${activeReports.length}');
-
-      for (final report in activeReports) {
-        print(
-          'ACTIVE -> ${report.displayName} | '
-          '${report.condition} | '
-          '${report.areaName} | '
-          '${report.geoPoint.latitude}, ${report.geoPoint.longitude}',
-        );
-      }
-
-      return activeReports;
-    }).handleError((error, stackTrace) {
-      print('STREAM ERROR: $error');
-      print('STREAM STACK: $stackTrace');
-    });
+          reports.sort((a, b) => b.timestamp.compareTo(a.timestamp));
+          return reports;
+        });
   }
 }
