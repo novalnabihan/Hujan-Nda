@@ -5,6 +5,7 @@ import 'package:flutter_map_marker_cluster/flutter_map_marker_cluster.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:geocoding/geocoding.dart';
+
 import 'profile_screen.dart';
 import '../widgets/home_top_bar.dart';
 import '../models/report.dart';
@@ -41,10 +42,16 @@ class _HomeScreenState extends State<HomeScreen> {
       ? CooldownService(duration: const Duration(seconds: 30))
       : CooldownService(duration: const Duration(minutes: 30));
 
+  static const LatLng _fallbackCenter = LatLng(-5.1477, 119.4327);
+
   bool _isSubmitting = false;
   bool _isSearching = false;
   bool _isReportSheetOpen = false;
-  LatLng? _currentPosition;
+  bool _hasResolvedInitialLocation = false;
+
+  LatLng? _userLocation;
+  LatLng? _mapCenter;
+
   String _currentAreaLabel = 'lokasi ini';
   String _selectedFilter = 'semua';
 
@@ -67,29 +74,48 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _initLocation() async {
     try {
       final position = await Geolocator.getCurrentPosition(
-        desiredAccuracy: LocationAccuracy.high,
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+        ),
       );
 
       final target = LatLng(position.latitude, position.longitude);
 
-      if (mounted) {
-        setState(() {
-          _currentPosition = target;
-          _currentAreaLabel = 'lokasi saya';
-        });
-        _mapController.move(target, 13);
-      }
-    } catch (_) {
-      final fallback = const LatLng(-5.1477, 119.4327);
+      if (!mounted) return;
 
-      if (mounted) {
-        setState(() {
-          _currentPosition = fallback;
-          _currentAreaLabel = 'Makassar';
-        });
-        _mapController.move(fallback, 13);
-      }
+      setState(() {
+        _userLocation = target;
+        _mapCenter = target;
+        _currentAreaLabel = 'lokasi saya';
+        _hasResolvedInitialLocation = true;
+      });
+
+      _mapController.move(target, 13);
+    } catch (_) {
+      if (!mounted) return;
+
+      setState(() {
+        _userLocation = null;
+        _mapCenter = _fallbackCenter;
+        _currentAreaLabel = 'Makassar';
+        _hasResolvedInitialLocation = true;
+      });
+
+      _mapController.move(_fallbackCenter, 13);
     }
+  }
+
+  Future<void> _recenterToUserLocation() async {
+    if (_userLocation != null) {
+      setState(() {
+        _mapCenter = _userLocation;
+        _currentAreaLabel = 'lokasi saya';
+      });
+      _mapController.move(_userLocation!, 13);
+      return;
+    }
+
+    await _initLocation();
   }
 
   Future<void> _searchLocation() async {
@@ -104,40 +130,40 @@ class _HomeScreenState extends State<HomeScreen> {
       if (results.isNotEmpty) {
         final target = LatLng(results.first.latitude, results.first.longitude);
 
+        if (!mounted) return;
+
         setState(() {
-          _currentPosition = target;
+          _mapCenter = target;
           _currentAreaLabel = query;
         });
 
         _mapController.move(target, 13);
 
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Menampilkan cuaca di $query'),
-              duration: const Duration(seconds: 2),
-            ),
-          );
-        }
-      } else {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Lokasi tidak ditemukan'),
-              backgroundColor: Colors.orange,
-            ),
-          );
-        }
-      }
-    } catch (e) {
-      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Gagal mencari lokasi: $e'),
-            backgroundColor: Colors.red,
+            content: Text('Menampilkan cuaca di $query'),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      } else {
+        if (!mounted) return;
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Lokasi tidak ditemukan'),
+            backgroundColor: Colors.orange,
           ),
         );
       }
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal mencari lokasi: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
     } finally {
       if (mounted) setState(() => _isSearching = false);
     }
@@ -254,6 +280,7 @@ class _HomeScreenState extends State<HomeScreen> {
       width: 72,
       height: 78,
       child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
         onTap: () {
           if (_isReportSheetOpen) return;
           _showReportDetail(report);
@@ -280,6 +307,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             const SizedBox(height: 3),
             Container(
+              constraints: const BoxConstraints(maxWidth: 70),
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
               decoration: BoxDecoration(
                 color: Colors.black54,
@@ -391,15 +419,25 @@ class _HomeScreenState extends State<HomeScreen> {
         .reduce((a, b) => a.isAfter(b) ? a : b);
   }
 
+  String _buildClusterKey(List<Report> reports) {
+    final sorted = [...reports]
+      ..sort((a, b) => a.id.compareTo(b.id));
+
+    return sorted
+        .map((r) => '${r.id}_${r.expiresAt.millisecondsSinceEpoch}')
+        .join('|');
+  }
+
   // ─── Debug ────────────────────────────────────────────────────────────────
 
   Future<void> _generateSeedReports() async {
-    if (_currentPosition == null) return;
+    final center = _mapCenter;
+    if (center == null) return;
 
     try {
       await _debugSeedService.seedWeatherReports(
-        centerLat: _currentPosition!.latitude,
-        centerLng: _currentPosition!.longitude,
+        centerLat: center.latitude,
+        centerLng: center.longitude,
         count: 12,
       );
 
@@ -482,178 +520,187 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (!_hasResolvedInitialLocation || _mapCenter == null) {
+      return const Scaffold(
+        backgroundColor: Color(0xFFF6F8FB),
+        body: Center(child: CircularProgressIndicator()),
+      );
+    }
+
     return Scaffold(
       backgroundColor: const Color(0xFFF6F8FB),
-      body: _currentPosition == null
-          ? const Center(child: CircularProgressIndicator())
-          : StreamBuilder<List<Report>>(
-              stream: _mapService.getNearbyReports(
-                lat: _currentPosition!.latitude,
-                lng: _currentPosition!.longitude,
-              ),
-              builder: (context, snapshot) {
-                final allReports = snapshot.data ?? [];
-                final reports = _getFilteredReports(allReports);
-                final majority = WeatherConditionHelper.getMajority(
-                  reports,
-                  fallback: '-',
-                );
-                final summaryColor = WeatherConditionHelper.getSummaryColor(
-                  majority,
-                );
+      body: StreamBuilder<List<Report>>(
+        stream: _mapService.getNearbyReports(
+          lat: _mapCenter!.latitude,
+          lng: _mapCenter!.longitude,
+        ),
+        builder: (context, snapshot) {
+          final allReports = snapshot.data ?? [];
+          final reports = _getFilteredReports(allReports);
+          final majority = WeatherConditionHelper.getMajority(
+            reports,
+            fallback: '-',
+          );
+          final summaryColor = WeatherConditionHelper.getSummaryColor(
+            majority,
+          );
+          final clusterKey = _buildClusterKey(reports);
 
-                return Stack(
-                  children: [
-                    FlutterMap(
-                      mapController: _mapController,
-                      options: MapOptions(
-                        initialCenter: _currentPosition!,
-                        initialZoom: 13,
-                        interactionOptions: const InteractionOptions(
-                          flags:
-                              InteractiveFlag.all &
-                              ~InteractiveFlag.rotate &
-                              ~InteractiveFlag.doubleTapZoom,
-                        ),
-                      ),
-                      children: [
-                        TileLayer(
-                          urlTemplate:
-                              'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png',
-                          subdomains: const ['a', 'b', 'c', 'd'],
-                          userAgentPackageName: 'com.raincheck.app',
-                        ),
-                        MarkerClusterLayerWidget(
-                          options: MarkerClusterLayerOptions(
-                            maxClusterRadius: 45,
-                            size: const Size(58, 58),
-                            alignment: Alignment.center,
-                            padding: const EdgeInsets.all(50),
-                            maxZoom: 15,
-                            disableClusteringAtZoom: 15,
-                            markers: reports.map(_buildMarker).toList(),
-                            onClusterTap: (node) =>
-                                _showClusterDetail(node.markers),
-                            builder: (context, markers) {
-                              final markerMajority =
-                                  WeatherConditionHelper.getMajorityFromMarkers(
-                                    markers,
-                                  );
-                              final color =
-                                  WeatherConditionHelper.getClusterColor(
-                                    markerMajority,
-                                  );
+          return Stack(
+            children: [
+              FlutterMap(
+                mapController: _mapController,
+                options: MapOptions(
+                  initialCenter: _mapCenter!,
+                  initialZoom: 13,
+                  interactionOptions: const InteractionOptions(
+                    flags:
+                        InteractiveFlag.all &
+                        ~InteractiveFlag.rotate &
+                        ~InteractiveFlag.doubleTapZoom,
+                  ),
+                ),
+                children: [
+                  TileLayer(
+                    urlTemplate:
+                        'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png',
+                    subdomains: const ['a', 'b', 'c', 'd'],
+                    userAgentPackageName: 'com.raincheck.app',
+                  ),
 
-                              return Container(
-                                decoration: BoxDecoration(
-                                  color: color,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: Colors.white,
-                                    width: 3,
-                                  ),
-                                  boxShadow: const [
-                                    BoxShadow(
-                                      color: Colors.black26,
-                                      blurRadius: 8,
-                                      offset: Offset(0, 4),
-                                    ),
-                                  ],
+                  if (_userLocation != null)
+                    MarkerLayer(
+                      markers: [
+                        Marker(
+                          point: _userLocation!,
+                          width: 18,
+                          height: 18,
+                          child: IgnorePointer(
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF1A73E8),
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: Colors.white,
+                                  width: 2.5,
                                 ),
-                                child: Center(
-                                  child: Column(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      Text(
-                                        WeatherCondition.getEmoji(
-                                          markerMajority,
-                                        ),
-                                        style: const TextStyle(fontSize: 15),
-                                      ),
-                                      Text(
-                                        markers.length.toString(),
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                    ],
+                                boxShadow: const [
+                                  BoxShadow(
+                                    color: Colors.black26,
+                                    blurRadius: 4,
                                   ),
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-                        MarkerLayer(
-                          markers: [
-                            Marker(
-                              point: _currentPosition!,
-                              width: 24,
-                              height: 24,
-                              child: Container(
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF1A73E8),
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: Colors.white,
-                                    width: 3,
-                                  ),
-                                  boxShadow: const [
-                                    BoxShadow(
-                                      color: Colors.black26,
-                                      blurRadius: 4,
-                                    ),
-                                  ],
-                                ),
+                                ],
                               ),
                             ),
-                          ],
+                          ),
                         ),
                       ],
                     ),
-                    SafeArea(
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                        child: Column(
-                          children: [
-                            HomeTopBar(
-                              activeAreaLabel: _currentAreaLabel,
-                              onProfileTap: _openProfileScreen,
-                              onLogoutTap: () => _authService.signOut(),
-                              onDebugSelected: _handleDebugMenu,
+
+                  MarkerClusterLayerWidget(
+                    key: ValueKey(clusterKey),
+                    options: MarkerClusterLayerOptions(
+                      maxClusterRadius: 45,
+                      size: const Size(58, 58),
+                      alignment: Alignment.center,
+                      padding: const EdgeInsets.all(50),
+                      maxZoom: 15,
+                      disableClusteringAtZoom: 15,
+                      markers: reports.map(_buildMarker).toList(),
+                      onClusterTap: (node) => _showClusterDetail(node.markers),
+                      builder: (context, markers) {
+                        final markerMajority =
+                            WeatherConditionHelper.getMajorityFromMarkers(
+                              markers,
+                            );
+                        final color = WeatherConditionHelper.getClusterColor(
+                          markerMajority,
+                        );
+
+                        return Container(
+                          decoration: BoxDecoration(
+                            color: color,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: Colors.white,
+                              width: 3,
                             ),
-                            const SizedBox(height: 12),
-                            HomeSearchBar(
-                              controller: _searchController,
-                              isSearching: _isSearching,
-                              onSearch: _searchLocation,
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Colors.black26,
+                                blurRadius: 8,
+                                offset: Offset(0, 4),
+                              ),
+                            ],
+                          ),
+                          child: Center(
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text(
+                                  WeatherCondition.getEmoji(markerMajority),
+                                  style: const TextStyle(fontSize: 15),
+                                ),
+                                Text(
+                                  markers.length.toString(),
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ],
                             ),
-                            const SizedBox(height: 12),
-                            WeatherFilterChips(
-                              options: _filterOptions,
-                              selectedFilter: _selectedFilter,
-                              onSelected: (value) =>
-                                  setState(() => _selectedFilter = value),
-                            ),
-                            const SizedBox(height: 10),
-                            AreaSummaryCard(
-                              reports: reports,
-                              selectedFilter: _selectedFilter,
-                              currentAreaLabel: _currentAreaLabel,
-                              majorityCondition: majority,
-                              latestUpdateText: _getLatestUpdateText(reports),
-                              summaryColor: summaryColor,
-                              latestTimestamp: _getLatestTimestamp(reports),
-                            ),
-                          ],
-                        ),
-                      ),
+                          ),
+                        );
+                      },
                     ),
-                  ],
-                );
-              },
-            ),
+                  ),
+                ],
+              ),
+
+              SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                  child: Column(
+                    children: [
+                      HomeTopBar(
+                        activeAreaLabel: _currentAreaLabel,
+                        onProfileTap: _openProfileScreen,
+                        onLogoutTap: () => _authService.signOut(),
+                        onDebugSelected: _handleDebugMenu,
+                      ),
+                      const SizedBox(height: 12),
+                      HomeSearchBar(
+                        controller: _searchController,
+                        isSearching: _isSearching,
+                        onSearch: _searchLocation,
+                      ),
+                      const SizedBox(height: 12),
+                      WeatherFilterChips(
+                        options: _filterOptions,
+                        selectedFilter: _selectedFilter,
+                        onSelected: (value) =>
+                            setState(() => _selectedFilter = value),
+                      ),
+                      const SizedBox(height: 10),
+                      AreaSummaryCard(
+                        reports: reports,
+                        selectedFilter: _selectedFilter,
+                        currentAreaLabel: _currentAreaLabel,
+                        majorityCondition: majority,
+                        latestUpdateText: _getLatestUpdateText(reports),
+                        summaryColor: summaryColor,
+                        latestTimestamp: _getLatestTimestamp(reports),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
       floatingActionButton: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.end,
@@ -663,7 +710,7 @@ class _HomeScreenState extends State<HomeScreen> {
             mini: true,
             backgroundColor: Colors.white,
             foregroundColor: const Color(0xFF1A73E8),
-            onPressed: _initLocation,
+            onPressed: _recenterToUserLocation,
             child: const Icon(Icons.my_location),
           ),
           const SizedBox(height: 12),
