@@ -58,7 +58,7 @@ class ProfileScreen extends StatelessWidget {
                 : fallbackDisplayName;
 
             final joinedText = ProfileDisplayHelper.getJoinedText(profileData);
-  
+
             final consistentReports =
                 (profileData?['consistent_reports'] as num?)?.toInt() ?? 0;
 
@@ -74,7 +74,11 @@ class ProfileScreen extends StatelessWidget {
               stream: _getMyReports(),
               builder: (context, reportsSnapshot) {
                 final reports = reportsSnapshot.data ?? [];
-                final badgeLabel = ProfileDisplayHelper.getBadgeLabel(reports);
+                final badgeLabel = ProfileDisplayHelper.getBadgeLabel(
+                  reports,
+                  consistencyRate: consistencyRate,
+                  consistentReports: consistentReports,
+                );
                 return CustomScrollView(
                   slivers: [
                     SliverToBoxAdapter(

@@ -47,9 +47,10 @@ class PublicContributorScreen extends StatelessWidget {
             final profileData = profileSnapshot.data?.data();
 
             final displayName =
-                (profileData?['display_name']?.toString().trim().isNotEmpty == true)
-                    ? profileData!['display_name'].toString().trim()
-                    : displayNameFallback;
+                (profileData?['display_name']?.toString().trim().isNotEmpty ==
+                    true)
+                ? profileData!['display_name'].toString().trim()
+                : displayNameFallback;
 
             final joinedText = ProfileDisplayHelper.getJoinedText(
               profileData,
@@ -63,16 +64,20 @@ class PublicContributorScreen extends StatelessWidget {
                 (profileData?['consistency_rate'] as num?)?.toDouble() ?? 0.0;
 
             final dominantArea =
-                (profileData?['dominant_area']?.toString().trim().isNotEmpty == true)
-                    ? profileData!['dominant_area'].toString().trim()
-                    : '-';
+                (profileData?['dominant_area']?.toString().trim().isNotEmpty ==
+                    true)
+                ? profileData!['dominant_area'].toString().trim()
+                : '-';
 
             return StreamBuilder<List<Report>>(
               stream: _getContributorReports(),
               builder: (context, reportsSnapshot) {
                 final reports = reportsSnapshot.data ?? [];
-                final badgeLabel = ProfileDisplayHelper.getBadgeLabel(reports);
-
+                final badgeLabel = ProfileDisplayHelper.getBadgeLabel(
+                  reports,
+                  consistencyRate: consistencyRate,
+                  consistentReports: consistentReports,
+                );
                 return CustomScrollView(
                   slivers: [
                     SliverToBoxAdapter(

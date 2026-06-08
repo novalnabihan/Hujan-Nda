@@ -1,5 +1,3 @@
-//lib/utils/contributor_badge_helper.dart
-
 import '../models/contributor_badge.dart';
 import '../models/report.dart';
 
@@ -8,57 +6,49 @@ class ContributorBadgeHelper {
     type: ContributorBadgeType.kontributorBaru,
     label: 'Kontributor Baru',
     emoji: '🌱',
-    priority: 5,
+    priority: 4,
   );
 
-  static const ContributorBadge kontributorCuaca = ContributorBadge(
-    type: ContributorBadgeType.kontributorCuaca,
-    label: 'Kontributor Cuaca',
-    emoji: '🌦️',
+  static const ContributorBadge kontributorAktif = ContributorBadge(
+    type: ContributorBadgeType.pelaporAktif,
+    label: 'Kontributor Aktif',
+    emoji: '🏅',
     priority: 2,
   );
 
-  static const ContributorBadge pelaporAktif = ContributorBadge(
-    type: ContributorBadgeType.pelaporAktif,
-    label: 'Pelapor Aktif',
-    emoji: '🏅',
+  static const ContributorBadge pelaporKonsisten = ContributorBadge(
+    type: ContributorBadgeType.kontributorCuaca,
+    label: 'Pelapor Konsisten',
+    emoji: '✅',
     priority: 1,
-  );
-
-  static const ContributorBadge aktifMingguan = ContributorBadge(
-    type: ContributorBadgeType.aktifMingguan,
-    label: 'Aktif Mingguan',
-    emoji: '🔥',
-    priority: 3,
   );
 
   static const ContributorBadge lokalMakassar = ContributorBadge(
     type: ContributorBadgeType.lokalMakassar,
     label: 'Lokal Makassar',
     emoji: '📍',
-    priority: 4,
+    priority: 3,
   );
 
-  static List<ContributorBadge> evaluateBadges(List<Report> reports) {
+  static List<ContributorBadge> evaluateBadges(
+    List<Report> reports, {
+    double consistencyRate = 0.0,
+    int consistentReports = 0,
+  }) {
     final badges = <ContributorBadge>[];
     final totalReports = reports.length;
-    final reportsThisWeek = _countThisWeek(reports);
     final dominantArea = _getDominantArea(reports);
 
     if (totalReports >= 1) {
       badges.add(kontributorBaru);
     }
 
-    if (totalReports >= 10) {
-      badges.add(kontributorCuaca);
+    if (totalReports >= 20) {
+      badges.add(kontributorAktif);
     }
 
-    if (totalReports >= 50) {
-      badges.add(pelaporAktif);
-    }
-
-    if (reportsThisWeek >= 3) {
-      badges.add(aktifMingguan);
+    if (consistentReports >= 5 && consistencyRate >= 0.8) {
+      badges.add(pelaporKonsisten);
     }
 
     if (dominantArea.toLowerCase().contains('makassar')) {
@@ -69,16 +59,19 @@ class ContributorBadgeHelper {
     return badges;
   }
 
-  static ContributorBadge? getFeaturedBadge(List<Report> reports) {
-    final badges = evaluateBadges(reports);
+  static ContributorBadge? getFeaturedBadge(
+    List<Report> reports, {
+    double consistencyRate = 0.0,
+    int consistentReports = 0,
+  }) {
+    final badges = evaluateBadges(
+      reports,
+      consistencyRate: consistencyRate,
+      consistentReports: consistentReports,
+    );
+
     if (badges.isEmpty) return null;
     return badges.first;
-  }
-
-  static int _countThisWeek(List<Report> reports) {
-    final now = DateTime.now();
-    final sevenDaysAgo = now.subtract(const Duration(days: 7));
-    return reports.where((r) => r.timestamp.isAfter(sevenDaysAgo)).length;
   }
 
   static String _getDominantArea(List<Report> reports) {
@@ -87,8 +80,12 @@ class ContributorBadgeHelper {
     final counts = <String, int>{};
 
     for (final report in reports) {
-      counts[report.areaName] = (counts[report.areaName] ?? 0) + 1;
+      final area = report.areaName.trim();
+      if (area.isEmpty) continue;
+      counts[area] = (counts[area] ?? 0) + 1;
     }
+
+    if (counts.isEmpty) return '-';
 
     String dominant = counts.keys.first;
     int maxCount = counts[dominant] ?? 0;

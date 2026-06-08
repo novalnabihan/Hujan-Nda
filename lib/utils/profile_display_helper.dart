@@ -1,5 +1,5 @@
-// lib/utils/profile_display_helper.dart
 import 'package:cloud_firestore/cloud_firestore.dart';
+
 import '../models/report.dart';
 import 'contributor_badge_helper.dart';
 
@@ -14,15 +14,34 @@ class ProfileDisplayHelper {
     if (createdAt == null) return fallback;
 
     const months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
-      'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'Mei',
+      'Jun',
+      'Jul',
+      'Agu',
+      'Sep',
+      'Okt',
+      'Nov',
+      'Des',
     ];
 
     return 'Bergabung ${months[createdAt.month - 1]} ${createdAt.year}';
   }
 
-  static String getBadgeLabel(List<Report> reports) {
-    final featured = ContributorBadgeHelper.getFeaturedBadge(reports);
+  static String getBadgeLabel(
+    List<Report> reports, {
+    double consistencyRate = 0.0,
+    int consistentReports = 0,
+  }) {
+    final featured = ContributorBadgeHelper.getFeaturedBadge(
+      reports,
+      consistencyRate: consistencyRate,
+      consistentReports: consistentReports,
+    );
+
     if (featured == null) return 'Belum ada kontribusi';
     return '${featured.emoji} ${featured.label}';
   }
