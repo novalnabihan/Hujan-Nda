@@ -54,6 +54,7 @@ class DebugSeedService {
       final name = dummyNames[i % dummyNames.length];
       final dummyUid = 'dummy_user_$i';
       final initials = _getInitials(name);
+      final areaName = 'Sekitar ${name.substring(0, 1)}';
 
       final reportRef = _firestore.collection('reports').doc();
       final userRef = _firestore.collection('users').doc(dummyUid);
@@ -66,13 +67,18 @@ class DebugSeedService {
         condition: condition,
         geoPoint: geoPoint,
         geohash: geoFirePoint.geohash,
-        areaName: 'Sekitar ${name.substring(0, 1)}',
+        areaName: areaName,
         timestamp: timestamp,
         expiresAt: expiresAt,
         isConsistent: null,
       );
 
-      batch.set(reportRef, report.toFirestore());
+      final reportData = report.toFirestore()
+        ..addAll({
+          'is_debug_seed': true,
+        });
+
+      batch.set(reportRef, reportData);
 
       batch.set(
         userRef,
@@ -85,9 +91,10 @@ class DebugSeedService {
           'consistent_reports': 0,
           'total_reports_with_comparison': 0,
           'consistency_rate': 0.0,
-          'dominant_area': 'Sekitar ${name.substring(0, 1)}',
+          'dominant_area': areaName,
           'last_report_at': Timestamp.fromDate(timestamp),
           'created_at': FieldValue.serverTimestamp(),
+          'is_debug_seed': true,
         },
         SetOptions(merge: true),
       );
@@ -97,27 +104,40 @@ class DebugSeedService {
   }
 
   Future<void> clearSeedReports() async {
-    final snapshot = await _firestore.collection('reports').get();
-    final batch = _firestore.batch();
+    final reportsSnapshot = await _firestore
+        .collection('reports')
+        .where('is_debug_seed', isEqualTo: true)
+        .get();
 
-    for (final doc in snapshot.docs) {
-      final data = doc.data();
-      final userId = data['user_id']?.toString() ?? data['uid']?.toString() ?? '';
+    final usersSnapshot = await _firestore
+        .collection('users')
+        .where('is_debug_seed', isEqualTo: true)
+        .get();
 
-      if (userId.startsWith('dummy_user_')) {
-        batch.delete(doc.reference);
+    final allDocs = [
+      ...reportsSnapshot.docs,
+      ...usersSnapshot.docs,
+    ];
+
+    if (allDocs.isEmpty) return;
+
+    WriteBatch batch = _firestore.batch();
+    int operationCount = 0;
+
+    for (final doc in allDocs) {
+      batch.delete(doc.reference);
+      operationCount++;
+
+      if (operationCount == 450) {
+        await batch.commit();
+        batch = _firestore.batch();
+        operationCount = 0;
       }
     }
 
-    final usersSnapshot = await _firestore.collection('users').get();
-
-    for (final doc in usersSnapshot.docs) {
-      if (doc.id.startsWith('dummy_user_')) {
-        batch.delete(doc.reference);
-      }
+    if (operationCount > 0) {
+      await batch.commit();
     }
-
-    await batch.commit();
   }
 
   double _roundCoordinate(double value) {

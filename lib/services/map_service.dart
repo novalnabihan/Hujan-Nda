@@ -23,6 +23,10 @@ class MapService {
           final reports = snapshot.docs
               .map((doc) => Report.fromFirestore(doc))
               .where((report) {
+                final hasValidPoint =
+                    report.geoPoint.latitude != 0 || report.geoPoint.longitude != 0;
+                if (!hasValidPoint) return false;
+
                 final reportPoint = LatLng(
                   report.geoPoint.latitude,
                   report.geoPoint.longitude,
