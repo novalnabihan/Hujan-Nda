@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../models/report.dart';
 import '../services/auth_service.dart';
+import '../utils/profile_display_helper.dart';
 import '../widgets/profile_action_section.dart';
 import '../widgets/profile_header_card.dart';
 import '../widgets/profile_recent_reports.dart';
@@ -17,10 +18,7 @@ class ProfileScreen extends StatelessWidget {
 
   Stream<DocumentSnapshot<Map<String, dynamic>>> _getMyProfile() {
     final uid = _user?.uid;
-    if (uid == null) {
-      return const Stream.empty();
-    }
-
+    if (uid == null) return const Stream.empty();
     return FirebaseFirestore.instance.collection('users').doc(uid).snapshots();
   }
 
@@ -33,58 +31,15 @@ class ProfileScreen extends StatelessWidget {
         .where('user_id', isEqualTo: uid)
         .orderBy('timestamp', descending: true)
         .snapshots()
-        .map((snapshot) {
-          return snapshot.docs.map((doc) => Report.fromFirestore(doc)).toList();
-        });
-  }
-
-  String _getJoinedTextFromProfile(Map<String, dynamic>? data) {
-    final createdAtRaw = data?['created_at'];
-    final createdAt = createdAtRaw is Timestamp ? createdAtRaw.toDate() : null;
-
-    if (createdAt == null) return 'Baru bergabung';
-
-    final months = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'Mei',
-      'Jun',
-      'Jul',
-      'Agu',
-      'Sep',
-      'Okt',
-      'Nov',
-      'Des',
-    ];
-
-    return 'Bergabung ${months[createdAt.month - 1]} ${createdAt.year}';
-  }
-
-  String _buildBadgeLabel(Map<String, dynamic>? data) {
-    final consistencyRate = (data?['consistency_rate'] as num?)?.toDouble() ?? 0;
-    final totalReports = (data?['total_reports'] as num?)?.toInt() ?? 0;
-
-    if (totalReports == 0) {
-      return 'Belum ada kontribusi';
-    }
-
-    if (consistencyRate >= 0.9) {
-      return '🛡️ Sangat Konsisten';
-    }
-
-    if (consistencyRate >= 0.7) {
-      return '✅ Kontributor Aktif';
-    }
-
-    return '🌱 Kontributor Baru';
+        .map(
+          (snapshot) =>
+              snapshot.docs.map((doc) => Report.fromFirestore(doc)).toList(),
+        );
   }
 
   @override
   Widget build(BuildContext context) {
-    final fallbackDisplayName =
-        (_user?.displayName != null && _user!.displayName!.trim().isNotEmpty)
+    final fallbackDisplayName = (_user?.displayName?.trim().isNotEmpty == true)
         ? _user!.displayName!.trim()
         : 'Pengguna RainCheck';
 
@@ -102,26 +57,24 @@ class ProfileScreen extends StatelessWidget {
                 ? profileData!['display_name'].toString().trim()
                 : fallbackDisplayName;
 
-            final joinedText = _getJoinedTextFromProfile(profileData);
-            final badgeLabel = _buildBadgeLabel(profileData);
+            final joinedText = ProfileDisplayHelper.getJoinedText(profileData);
+  
+            final consistentReports =
+                (profileData?['consistent_reports'] as num?)?.toInt() ?? 0;
 
-            final totalReports =
-                (profileData?['total_reports'] as num?)?.toInt() ?? 0;
-
+            final consistencyRate =
+                (profileData?['consistency_rate'] as num?)?.toDouble() ?? 0.0;
             final dominantArea =
                 (profileData?['dominant_area']?.toString().trim().isNotEmpty ==
                     true)
                 ? profileData!['dominant_area'].toString().trim()
                 : '-';
 
-            final consistencyRate =
-                (profileData?['consistency_rate'] as num?)?.toDouble() ?? 0.0;
-
             return StreamBuilder<List<Report>>(
               stream: _getMyReports(),
               builder: (context, reportsSnapshot) {
                 final reports = reportsSnapshot.data ?? [];
-
+                final badgeLabel = ProfileDisplayHelper.getBadgeLabel(reports);
                 return CustomScrollView(
                   slivers: [
                     SliverToBoxAdapter(
@@ -172,9 +125,9 @@ class ProfileScreen extends StatelessWidget {
                             ),
                             const SizedBox(height: 14),
                             ProfileStatsGrid(
-                              totalReports: totalReports,
-                              dominantArea: dominantArea,
+                              consistentReports: consistentReports,
                               consistencyRate: consistencyRate,
+                              dominantArea: dominantArea,
                             ),
                             const SizedBox(height: 14),
                             ProfileRecentReportsCard(reports: reports),
@@ -182,9 +135,7 @@ class ProfileScreen extends StatelessWidget {
                             ProfileActionSection(
                               onLogoutTap: () async {
                                 await _authService.signOut();
-                                if (context.mounted) {
-                                  Navigator.pop(context);
-                                }
+                                if (context.mounted) Navigator.pop(context);
                               },
                             ),
                             const SizedBox(height: 20),

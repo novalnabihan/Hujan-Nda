@@ -1,3 +1,5 @@
+//lib/widgets/area_summary_card.dart
+
 import 'package:flutter/material.dart';
 import '../models/report.dart';
 import '../utils/report_freshness_helper.dart';

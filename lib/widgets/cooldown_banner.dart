@@ -1,3 +1,5 @@
+//lib/widgets/cooldown_banner.dart
+
 import 'package:flutter/material.dart';
 import 'dart:async';
 import '../services/cooldown_service.dart';

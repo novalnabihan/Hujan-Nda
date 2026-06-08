@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
 import '../models/report.dart';
+import '../utils/profile_display_helper.dart';
 import '../widgets/profile_header_card.dart';
 import '../widgets/profile_recent_reports.dart';
 import '../widgets/profile_stats_grid.dart';
@@ -29,52 +30,10 @@ class PublicContributorScreen extends StatelessWidget {
         .where('user_id', isEqualTo: contributorUid)
         .orderBy('timestamp', descending: true)
         .snapshots()
-        .map((snapshot) {
-          return snapshot.docs.map((doc) => Report.fromFirestore(doc)).toList();
-        });
-  }
-
-  String _getJoinedText(Map<String, dynamic>? data) {
-    final createdAtRaw = data?['created_at'];
-    final createdAt = createdAtRaw is Timestamp ? createdAtRaw.toDate() : null;
-
-    if (createdAt == null) return 'Kontributor komunitas';
-
-    final months = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'Mei',
-      'Jun',
-      'Jul',
-      'Agu',
-      'Sep',
-      'Okt',
-      'Nov',
-      'Des',
-    ];
-
-    return 'Bergabung ${months[createdAt.month - 1]} ${createdAt.year}';
-  }
-
-  String _buildBadgeLabel(Map<String, dynamic>? data) {
-    final consistencyRate = (data?['consistency_rate'] as num?)?.toDouble() ?? 0;
-    final totalReports = (data?['total_reports'] as num?)?.toInt() ?? 0;
-
-    if (totalReports == 0) {
-      return 'Belum ada kontribusi';
-    }
-
-    if (consistencyRate >= 0.9) {
-      return '🛡️ Sangat Konsisten';
-    }
-
-    if (consistencyRate >= 0.7) {
-      return '✅ Kontributor Aktif';
-    }
-
-    return '🌱 Kontributor Baru';
+        .map(
+          (snapshot) =>
+              snapshot.docs.map((doc) => Report.fromFirestore(doc)).toList(),
+        );
   }
 
   @override
@@ -88,30 +47,31 @@ class PublicContributorScreen extends StatelessWidget {
             final profileData = profileSnapshot.data?.data();
 
             final displayName =
-                (profileData?['display_name']?.toString().trim().isNotEmpty ==
-                    true)
-                ? profileData!['display_name'].toString().trim()
-                : displayNameFallback;
+                (profileData?['display_name']?.toString().trim().isNotEmpty == true)
+                    ? profileData!['display_name'].toString().trim()
+                    : displayNameFallback;
 
-            final joinedText = _getJoinedText(profileData);
-            final badgeLabel = _buildBadgeLabel(profileData);
+            final joinedText = ProfileDisplayHelper.getJoinedText(
+              profileData,
+              fallback: 'Kontributor komunitas',
+            );
 
-            final totalReports =
-                (profileData?['total_reports'] as num?)?.toInt() ?? 0;
-
-            final dominantArea =
-                (profileData?['dominant_area']?.toString().trim().isNotEmpty ==
-                    true)
-                ? profileData!['dominant_area'].toString().trim()
-                : '-';
+            final consistentReports =
+                (profileData?['consistent_reports'] as num?)?.toInt() ?? 0;
 
             final consistencyRate =
                 (profileData?['consistency_rate'] as num?)?.toDouble() ?? 0.0;
+
+            final dominantArea =
+                (profileData?['dominant_area']?.toString().trim().isNotEmpty == true)
+                    ? profileData!['dominant_area'].toString().trim()
+                    : '-';
 
             return StreamBuilder<List<Report>>(
               stream: _getContributorReports(),
               builder: (context, reportsSnapshot) {
                 final reports = reportsSnapshot.data ?? [];
+                final badgeLabel = ProfileDisplayHelper.getBadgeLabel(reports);
 
                 return CustomScrollView(
                   slivers: [
@@ -163,12 +123,13 @@ class PublicContributorScreen extends StatelessWidget {
                             ),
                             const SizedBox(height: 14),
                             ProfileStatsGrid(
-                              totalReports: totalReports,
-                              dominantArea: dominantArea,
+                              consistentReports: consistentReports,
                               consistencyRate: consistencyRate,
+                              dominantArea: dominantArea,
                             ),
                             const SizedBox(height: 14),
                             ProfileRecentReportsCard(reports: reports),
+                            const SizedBox(height: 20),
                           ],
                         ),
                       ),

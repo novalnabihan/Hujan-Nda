@@ -1,18 +1,18 @@
 import 'package:flutter/material.dart';
 
 class ProfileStatsGrid extends StatelessWidget {
-  final int totalReports;
-  final String dominantArea;
+  final int consistentReports;
   final double consistencyRate;
+  final String dominantArea;
 
   const ProfileStatsGrid({
     super.key,
-    required this.totalReports,
-    required this.dominantArea,
+    required this.consistentReports,
     required this.consistencyRate,
+    required this.dominantArea,
   });
 
-  String _formatConsistency(double value) {
+  String _formatConsistencyRate(double value) {
     final percentage = (value * 100).round();
     return '$percentage%';
   }
@@ -23,17 +23,17 @@ class ProfileStatsGrid extends StatelessWidget {
       children: [
         Expanded(
           child: _StatCard(
-            label: 'Total laporan',
-            value: totalReports.toString(),
-            accent: const Color(0xFF1A73E8),
+            label: 'Laporan konsisten',
+            value: consistentReports.toString(),
+            accent: const Color(0xFF34A853),
           ),
         ),
         const SizedBox(width: 10),
         Expanded(
           child: _StatCard(
-            label: 'Konsistensi',
-            value: _formatConsistency(consistencyRate),
-            accent: const Color(0xFF34A853),
+            label: 'Tingkat konsistensi',
+            value: _formatConsistencyRate(consistencyRate),
+            accent: const Color(0xFF1A73E8),
           ),
         ),
         const SizedBox(width: 10),
