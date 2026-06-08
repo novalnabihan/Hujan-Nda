@@ -31,15 +31,15 @@ class Report {
     final data = doc.data() ?? {};
 
     final geoLegacy = (data['geo'] as Map<String, dynamic>?) ?? {};
-    final geoPoint =
-        data['coordinates'] is GeoPoint
-            ? data['coordinates'] as GeoPoint
-            : geoLegacy['geopoint'] is GeoPoint
-                ? geoLegacy['geopoint'] as GeoPoint
-                : const GeoPoint(0, 0);
+    final geoPoint = data['coordinates'] is GeoPoint
+        ? data['coordinates'] as GeoPoint
+        : geoLegacy['geopoint'] is GeoPoint
+        ? geoLegacy['geopoint'] as GeoPoint
+        : const GeoPoint(0, 0);
 
     final geohash =
         data['geohash']?.toString() ??
+        geoLegacy['geohash']?.toString() ??
         geoLegacy['geoHash']?.toString() ??
         '';
 
@@ -49,9 +49,8 @@ class Report {
     return Report(
       id: (data['report_id'] ?? doc.id).toString(),
       uid: (data['user_id'] ?? data['uid'] ?? '').toString(),
-      displayName:
-          (data['display_name'] ?? data['displayName'] ?? 'Tanpa Nama')
-              .toString(),
+      displayName: (data['display_name'] ?? data['displayName'] ?? 'Tanpa Nama')
+          .toString(),
       userInitials: data['user_initials']?.toString(),
       condition: (data['condition'] ?? WeatherCondition.cerah).toString(),
       geoPoint: geoPoint,
@@ -59,10 +58,12 @@ class Report {
       areaName:
           (data['area_name'] ?? data['areaName'] ?? 'Lokasi tidak diketahui')
               .toString(),
-      timestamp:
-          timestampRaw is Timestamp ? timestampRaw.toDate() : DateTime.now(),
-      expiresAt:
-          expiresAtRaw is Timestamp ? expiresAtRaw.toDate() : DateTime.now(),
+      timestamp: timestampRaw is Timestamp
+          ? timestampRaw.toDate()
+          : DateTime.now(),
+      expiresAt: expiresAtRaw is Timestamp
+          ? expiresAtRaw.toDate()
+          : DateTime.now(),
       isConsistent: data['is_consistent'] is bool
           ? data['is_consistent'] as bool
           : null,
@@ -78,6 +79,7 @@ class Report {
       'condition': condition,
       'coordinates': geoPoint,
       'geohash': geohash,
+      'geo': {'geopoint': geoPoint, 'geohash': geohash},
       'area_name': areaName,
       'timestamp': Timestamp.fromDate(timestamp),
       'expires_at': Timestamp.fromDate(expiresAt),
@@ -93,13 +95,7 @@ class WeatherCondition {
   static const String hujan = 'hujan';
   static const String hujanLebat = 'hujan_lebat';
 
-  static const List<String> all = [
-    cerah,
-    berawan,
-    gerimis,
-    hujan,
-    hujanLebat,
-  ];
+  static const List<String> all = [cerah, berawan, gerimis, hujan, hujanLebat];
 
   static String getLabel(String condition) {
     switch (condition) {

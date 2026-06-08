@@ -1,5 +1,5 @@
 import 'dart:math';
-
+import 'package:flutter/foundation.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:geocoding/geocoding.dart';
@@ -47,40 +47,134 @@ class ReportService {
       isConsistent: null,
     );
 
+    final activeReportsSnapshot = await _firestore
+        .collection('reports')
+        .where('user_id', isEqualTo: user.uid)
+        .where('expires_at', isGreaterThan: Timestamp.fromDate(now))
+        .get();
+
+    final batch = _firestore.batch();
+
+    for (final doc in activeReportsSnapshot.docs) {
+      batch.update(doc.reference, {'expires_at': Timestamp.fromDate(now)});
+    }
+
+    final userSnapshot = await userRef.get();
+
+    if (!userSnapshot.exists) {
+      batch.set(userRef, {
+        'user_id': user.uid,
+        'display_name': displayName,
+        'initials': initials,
+        'radius_km': 5,
+        'total_reports': 0,
+        'consistent_reports': 0,
+        'total_reports_with_comparison': 0,
+        'consistency_rate': 0.0,
+        'dominant_area': '',
+        'last_report_at': null,
+        'created_at': FieldValue.serverTimestamp(),
+      });
+    }
+
+    batch.set(reportRef, report.toFirestore());
+
+    batch.set(userRef, {
+      'user_id': user.uid,
+      'display_name': displayName,
+      'initials': initials,
+      'total_reports': FieldValue.increment(1),
+      'dominant_area': areaName,
+      'last_report_at': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+
+    await batch.commit();
+
+    await _evaluateConsistencyAndUpdateUserStats(
+      report: report,
+      reportRef: reportRef,
+      userRef: userRef,
+    );
+  }
+
+  Future<void> _evaluateConsistencyAndUpdateUserStats({
+    required Report report,
+    required DocumentReference<Map<String, dynamic>> reportRef,
+    required DocumentReference<Map<String, dynamic>> userRef,
+  }) async {
+    final center = GeoFirePoint(report.geoPoint);
+
+    final nearbyDocs =
+        await GeoCollectionReference<Map<String, dynamic>>(
+          _firestore.collection('reports'),
+        ).fetchWithin(
+          center: center,
+          radiusInKm: 2,
+          field: 'geo',
+          geopointFrom: (data) {
+            final geo = data['geo'];
+            if (geo is Map<String, dynamic> && geo['geopoint'] is GeoPoint) {
+              return geo['geopoint'] as GeoPoint;
+            }
+            return const GeoPoint(0, 0);
+          },
+        );
+
+    final windowStart = report.timestamp.subtract(const Duration(minutes: 30));
+
+    final comparableReports = nearbyDocs
+        .where((doc) => doc.id != reportRef.id)
+        .map((doc) => Report.fromFirestore(doc))
+        .where((other) {
+          final inTimeWindow =
+              other.timestamp.isAfter(windowStart) ||
+              other.timestamp.isAtSameMomentAs(windowStart);
+          final notExpired = other.expiresAt.isAfter(report.timestamp);
+          final differentUser = other.uid != report.uid;
+          return inTimeWindow && notExpired && differentUser;
+        })
+        .toList();
+
+    final Map<String, int> counts = {};
+    for (final other in comparableReports) {
+      counts[other.condition] = (counts[other.condition] ?? 0) + 1;
+    }
+
+    String? majorityCondition;
+    int highestCount = 0;
+
+    counts.forEach((condition, count) {
+      if (count > highestCount) {
+        highestCount = count;
+        majorityCondition = condition;
+      }
+    });
+
+    final isConsistent = report.condition == majorityCondition;
+
     await _firestore.runTransaction((transaction) async {
       final userSnapshot = await transaction.get(userRef);
+      final userData = userSnapshot.data() ?? {};
 
-      if (!userSnapshot.exists) {
-        transaction.set(userRef, {
-          'user_id': user.uid,
-          'display_name': displayName,
-          'initials': initials,
-          'radius_km': 5,
-          'total_reports': 0,
-          'consistent_reports': 0,
-          'total_reports_with_comparison': 0,
-          'consistency_rate': 0.0,
-          'dominant_area': '',
-          'last_report_at': null,
-          'created_at': FieldValue.serverTimestamp(),
-        });
-      }
+      final currentConsistentReports =
+          (userData['consistent_reports'] as num?)?.toInt() ?? 0;
+      final currentReportsWithComparison =
+          (userData['total_reports_with_comparison'] as num?)?.toInt() ?? 0;
 
-      transaction.set(reportRef, report.toFirestore());
+      final nextConsistentReports =
+          currentConsistentReports + (isConsistent ? 1 : 0);
+      final nextReportsWithComparison = currentReportsWithComparison + 1;
+      final nextConsistencyRate = nextReportsWithComparison == 0
+          ? 0.0
+          : nextConsistentReports / nextReportsWithComparison;
 
-      transaction.set(
-        userRef,
-        {
-          'user_id': user.uid,
-          'display_name': displayName,
-          'initials': initials,
-          'radius_km': 5,
-          'total_reports': FieldValue.increment(1),
-          'dominant_area': areaName,
-          'last_report_at': FieldValue.serverTimestamp(),
-        },
-        SetOptions(merge: true),
-      );
+      transaction.update(reportRef, {'is_consistent': isConsistent});
+
+      transaction.set(userRef, {
+        'consistent_reports': nextConsistentReports,
+        'total_reports_with_comparison': nextReportsWithComparison,
+        'consistency_rate': nextConsistencyRate,
+      }, SetOptions(merge: true));
     });
   }
 
@@ -121,6 +215,10 @@ class ReportService {
       final reportRef = _firestore.collection('reports').doc();
       final userRef = _firestore.collection('users').doc(dummyUid);
 
+      final reportTimestamp = now.subtract(
+        Duration(minutes: random.nextInt(30)),
+      );
+
       final report = Report(
         id: reportRef.id,
         uid: dummyUid,
@@ -130,30 +228,26 @@ class ReportService {
         geoPoint: geoPoint,
         geohash: geoFirePoint.geohash,
         areaName: 'Sekitar Kamu',
-        timestamp: now.subtract(Duration(minutes: random.nextInt(30))),
-        expiresAt: now.add(const Duration(minutes: 60)),
+        timestamp: reportTimestamp,
+        expiresAt: reportTimestamp.add(const Duration(minutes: 60)),
         isConsistent: null,
       );
 
       batch.set(reportRef, report.toFirestore());
 
-      batch.set(
-        userRef,
-        {
-          'user_id': dummyUid,
-          'display_name': name,
-          'initials': initials,
-          'radius_km': 5,
-          'total_reports': FieldValue.increment(1),
-          'consistent_reports': 0,
-          'total_reports_with_comparison': 0,
-          'consistency_rate': 0.0,
-          'dominant_area': 'Sekitar Kamu',
-          'last_report_at': FieldValue.serverTimestamp(),
-          'created_at': FieldValue.serverTimestamp(),
-        },
-        SetOptions(merge: true),
-      );
+      batch.set(userRef, {
+        'user_id': dummyUid,
+        'display_name': name,
+        'initials': initials,
+        'radius_km': 5,
+        'total_reports': FieldValue.increment(1),
+        'consistent_reports': 0,
+        'total_reports_with_comparison': 0,
+        'consistency_rate': 0.0,
+        'dominant_area': 'Sekitar Kamu',
+        'last_report_at': FieldValue.serverTimestamp(),
+        'created_at': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
     }
 
     await batch.commit();
@@ -180,9 +274,7 @@ class ReportService {
     }
 
     return await Geolocator.getCurrentPosition(
-      locationSettings: const LocationSettings(
-        accuracy: LocationAccuracy.high,
-      ),
+      locationSettings: const LocationSettings(accuracy: LocationAccuracy.high),
     );
   }
 
