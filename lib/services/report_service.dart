@@ -1,5 +1,3 @@
-import 'dart:math';
-
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
@@ -60,6 +58,8 @@ class ReportService {
         .where('expires_at', isGreaterThan: Timestamp.fromDate(now))
         .get();
 
+    final userSnapshot = await userRef.get();
+
     final batch = _firestore.batch();
 
     for (final doc in activeReportsSnapshot.docs) {
@@ -67,8 +67,6 @@ class ReportService {
         'expires_at': Timestamp.fromDate(now),
       });
     }
-
-    final userSnapshot = await userRef.get();
 
     if (!userSnapshot.exists) {
       batch.set(userRef, {
@@ -95,7 +93,6 @@ class ReportService {
         'display_name': displayName,
         'initials': initials,
         'total_reports': FieldValue.increment(1),
-        'dominant_area': areaName,
         'last_report_at': Timestamp.fromDate(now),
       },
       SetOptions(merge: true),
@@ -108,6 +105,8 @@ class ReportService {
       reportRef: reportRef,
       userRef: userRef,
     );
+
+    await _recalculateDominantAreaIfNeeded(userRef: userRef, userId: user.uid);
   }
 
   Future<void> _checkRateLimit(
@@ -162,8 +161,7 @@ class ReportService {
   }) async {
     final center = GeoFirePoint(report.geoPoint);
 
-    final nearbyDocs =
-        await GeoCollectionReference<Map<String, dynamic>>(
+    final nearbyDocs = await GeoCollectionReference<Map<String, dynamic>>(
       _firestore.collection('reports'),
     ).fetchWithin(
       center: center,
@@ -255,83 +253,67 @@ class ReportService {
     });
   }
 
-  Future<void> seedDummyReports() async {
-    final batch = _firestore.batch();
-    final random = Random();
+  Future<void> _recalculateDominantAreaIfNeeded({
+    required DocumentReference<Map<String, dynamic>> userRef,
+    required String userId,
+  }) async {
+    final userSnapshot = await userRef.get();
+    final userData = userSnapshot.data() ?? {};
+    final totalReports = (userData['total_reports'] as num?)?.toInt() ?? 0;
 
-    final basePosition = await _getCurrentLocation();
-    final now = DateTime.now();
+    if (totalReports == 0 || totalReports % 10 != 0) return;
 
-    final dummyNames = [
-      'Andi',
-      'Budi',
-      'Citra',
-      'Dewi',
-      'Eka',
-      'Fajar',
-      'Gina',
-      'Hana',
-    ];
+    final reportsSnapshot = await _firestore
+        .collection('reports')
+        .where('user_id', isEqualTo: userId)
+        .get();
 
-    final conditions = WeatherCondition.all;
+    if (reportsSnapshot.docs.isEmpty) return;
 
-    for (int i = 0; i < 8; i++) {
-      final latOffset = (random.nextDouble() - 0.5) * 0.04;
-      final lngOffset = (random.nextDouble() - 0.5) * 0.04;
+    final Map<String, int> counts = {};
+    final Map<String, DateTime> latestTimestamps = {};
 
-      final lat = _roundCoordinate(basePosition.latitude + latOffset);
-      final lng = _roundCoordinate(basePosition.longitude + lngOffset);
+    for (final doc in reportsSnapshot.docs) {
+      final report = Report.fromFirestore(doc);
+      final area = report.areaName.trim();
+      if (area.isEmpty) continue;
 
-      final geoPoint = GeoPoint(lat, lng);
-      final geoFirePoint = GeoFirePoint(geoPoint);
+      counts[area] = (counts[area] ?? 0) + 1;
 
-      final dummyUid = 'dummy_user_$i';
-      final name = dummyNames[i % dummyNames.length];
-      final initials = _getInitials(name);
-
-      final reportRef = _firestore.collection('reports').doc();
-      final userRef = _firestore.collection('users').doc(dummyUid);
-
-      final reportTimestamp = now.subtract(
-        Duration(minutes: random.nextInt(30)),
-      );
-
-      final report = Report(
-        id: reportRef.id,
-        uid: dummyUid,
-        displayName: name,
-        userInitials: initials,
-        condition: conditions[random.nextInt(conditions.length)],
-        geoPoint: geoPoint,
-        geohash: geoFirePoint.geohash,
-        areaName: 'Sekitar Kamu',
-        timestamp: reportTimestamp,
-        expiresAt: reportTimestamp.add(const Duration(minutes: 60)),
-        isConsistent: null,
-      );
-
-      batch.set(reportRef, report.toFirestore());
-
-      batch.set(
-        userRef,
-        {
-          'user_id': dummyUid,
-          'display_name': name,
-          'initials': initials,
-          'radius_km': 5,
-          'total_reports': FieldValue.increment(1),
-          'consistent_reports': 0,
-          'total_reports_with_comparison': 0,
-          'consistency_rate': 0.0,
-          'dominant_area': 'Sekitar Kamu',
-          'last_report_at': FieldValue.serverTimestamp(),
-          'created_at': FieldValue.serverTimestamp(),
-        },
-        SetOptions(merge: true),
-      );
+      final currentLatest = latestTimestamps[area];
+      if (currentLatest == null || report.timestamp.isAfter(currentLatest)) {
+        latestTimestamps[area] = report.timestamp;
+      }
     }
 
-    await batch.commit();
+    if (counts.isEmpty) return;
+
+    String dominantArea = '';
+    int highestCount = 0;
+    DateTime? bestLatestTime;
+
+    counts.forEach((area, count) {
+      final areaLatest = latestTimestamps[area];
+      final isBetterCount = count > highestCount;
+      final isTieButMoreRecent = count == highestCount &&
+          areaLatest != null &&
+          (bestLatestTime == null || areaLatest.isAfter(bestLatestTime!));
+
+      if (isBetterCount || isTieButMoreRecent) {
+        highestCount = count;
+        dominantArea = area;
+        bestLatestTime = areaLatest;
+      }
+    });
+
+    if (dominantArea.isEmpty) return;
+
+    await userRef.set(
+      {
+        'dominant_area': dominantArea,
+      },
+      SetOptions(merge: true),
+    );
   }
 
   Future<Position> _getCurrentLocation() async {
