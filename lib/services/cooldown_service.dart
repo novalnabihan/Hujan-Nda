@@ -36,7 +36,7 @@ class CooldownService {
 
     await _userRef.set({
       'user_id': _userId,
-      'last_report_at': FieldValue.serverTimestamp(),
+      'last_report_at': Timestamp.fromDate(DateTime.now()),
     }, SetOptions(merge: true));
   }
 

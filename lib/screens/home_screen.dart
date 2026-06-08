@@ -3,11 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_map_marker_cluster/flutter_map_marker_cluster.dart';
 import 'package:latlong2/latlong.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:geocoding/geocoding.dart';
+import 'package:geolocator/geolocator.dart';
 
 import 'profile_screen.dart';
-import '../widgets/home_top_bar.dart';
+import 'public_contributor_screen.dart';
 import '../models/report.dart';
 import '../models/weather_maker.dart';
 import '../services/auth_service.dart';
@@ -20,9 +20,9 @@ import '../utils/weather_condition_helper.dart';
 import '../widgets/area_summary_card.dart';
 import '../widgets/cluster_detail_sheet.dart';
 import '../widgets/home_search_bar.dart';
+import '../widgets/home_top_bar.dart';
 import '../widgets/report_detail_sheet.dart';
 import '../widgets/weather_filter_chips.dart';
-import 'public_contributor_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -38,6 +38,7 @@ class _HomeScreenState extends State<HomeScreen> {
   final DebugSeedService _debugSeedService = DebugSeedService();
   final MapController _mapController = MapController();
   final TextEditingController _searchController = TextEditingController();
+
   final CooldownService _cooldownService = kDebugMode
       ? CooldownService(duration: const Duration(seconds: 30))
       : CooldownService(duration: const Duration(minutes: 30));
@@ -68,8 +69,6 @@ class _HomeScreenState extends State<HomeScreen> {
     _searchController.dispose();
     super.dispose();
   }
-
-  // ─── Location ────────────────────────────────────────────────────────────
 
   Future<void> _initLocation() async {
     try {
@@ -139,37 +138,41 @@ class _HomeScreenState extends State<HomeScreen> {
 
         _mapController.move(target, 13);
 
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Menampilkan cuaca di $query'),
-            duration: const Duration(seconds: 2),
-          ),
-        );
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text('Menampilkan cuaca di $query'),
+              duration: const Duration(seconds: 2),
+            ),
+          );
       } else {
         if (!mounted) return;
 
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Lokasi tidak ditemukan'),
-            backgroundColor: Colors.orange,
-          ),
-        );
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text('Lokasi tidak ditemukan'),
+              backgroundColor: Colors.orange,
+            ),
+          );
       }
     } catch (e) {
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Gagal mencari lokasi: $e'),
-          backgroundColor: Colors.red,
-        ),
-      );
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text('Gagal mencari lokasi: ${_friendlyError(e)}'),
+            backgroundColor: Colors.red,
+          ),
+        );
     } finally {
       if (mounted) setState(() => _isSearching = false);
     }
   }
-
-  // ─── Report ───────────────────────────────────────────────────────────────
 
   void _showReportSheet() {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -178,8 +181,11 @@ class _HomeScreenState extends State<HomeScreen> {
       final remaining = await _cooldownService.getRemainingCooldown();
 
       if (remaining != null) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
+        if (!mounted) return;
+
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
             SnackBar(
               content: Row(
                 children: [
@@ -189,9 +195,11 @@ class _HomeScreenState extends State<HomeScreen> {
                     size: 18,
                   ),
                   const SizedBox(width: 8),
-                  Text(
-                    'Bisa lapor lagi dalam '
-                    '${_cooldownService.formatRemaining(remaining)}',
+                  Expanded(
+                    child: Text(
+                      'Bisa lapor lagi dalam '
+                      '${_cooldownService.formatRemaining(remaining)}',
+                    ),
                   ),
                 ],
               ),
@@ -199,7 +207,6 @@ class _HomeScreenState extends State<HomeScreen> {
               duration: const Duration(seconds: 3),
             ),
           );
-        }
         return;
       }
 
@@ -241,13 +248,18 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _submitReport(String condition) async {
+    if (_isSubmitting) return;
+
     setState(() => _isSubmitting = true);
 
     try {
       await _reportService.submitReport(condition);
 
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
           SnackBar(
             content: Text(
               '${WeatherCondition.getEmoji(condition)} Laporan terkirim!',
@@ -255,22 +267,29 @@ class _HomeScreenState extends State<HomeScreen> {
             backgroundColor: Colors.green,
           ),
         );
-      }
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
           SnackBar(
-            content: Text('Gagal kirim laporan: $e'),
+            content: Text(_friendlyError(e)),
             backgroundColor: Colors.red,
           ),
         );
-      }
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
   }
 
-  // ─── Marker ───────────────────────────────────────────────────────────────
+  String _friendlyError(Object error) {
+    final text = error.toString();
+    if (text.startsWith('Exception: ')) {
+      return text.replaceFirst('Exception: ', '');
+    }
+    return text;
+  }
 
   WeatherMarker _buildMarker(Report report) {
     return WeatherMarker(
@@ -394,8 +413,6 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
-  // ─── Helpers ──────────────────────────────────────────────────────────────
-
   List<Report> _getFilteredReports(List<Report> reports) {
     if (_selectedFilter == 'semua') return reports;
     return reports.where((r) => r.condition == _selectedFilter).toList();
@@ -420,15 +437,12 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   String _buildClusterKey(List<Report> reports) {
-    final sorted = [...reports]
-      ..sort((a, b) => a.id.compareTo(b.id));
+    final sorted = [...reports]..sort((a, b) => a.id.compareTo(b.id));
 
     return sorted
         .map((r) => '${r.id}_${r.expiresAt.millisecondsSinceEpoch}')
         .join('|');
   }
-
-  // ─── Debug ────────────────────────────────────────────────────────────────
 
   Future<void> _generateSeedReports() async {
     final center = _mapCenter;
@@ -442,21 +456,25 @@ class _HomeScreenState extends State<HomeScreen> {
       );
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Dummy cuaca berhasil digenerate'),
-            backgroundColor: Colors.green,
-          ),
-        );
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text('Dummy cuaca berhasil digenerate'),
+              backgroundColor: Colors.green,
+            ),
+          );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Gagal generate seed: $e'),
-            backgroundColor: Colors.red,
-          ),
-        );
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text('Gagal generate seed: ${_friendlyError(e)}'),
+              backgroundColor: Colors.red,
+            ),
+          );
       }
     }
   }
@@ -466,21 +484,25 @@ class _HomeScreenState extends State<HomeScreen> {
       await _debugSeedService.clearSeedReports();
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Dummy cuaca berhasil dihapus'),
-            backgroundColor: Colors.orange,
-          ),
-        );
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text('Dummy cuaca berhasil dihapus'),
+              backgroundColor: Colors.orange,
+            ),
+          );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Gagal hapus seed: $e'),
-            backgroundColor: Colors.red,
-          ),
-        );
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text('Gagal hapus seed: ${_friendlyError(e)}'),
+              backgroundColor: Colors.red,
+            ),
+          );
       }
     }
   }
@@ -489,17 +511,22 @@ class _HomeScreenState extends State<HomeScreen> {
     await _cooldownService.resetCooldown();
 
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Cooldown direset, bisa lapor sekarang'),
-          backgroundColor: Colors.green,
-        ),
-      );
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Cooldown direset, bisa lapor sekarang'),
+            backgroundColor: Colors.green,
+          ),
+        );
     }
   }
 
   void _openProfileScreen() {
-    Navigator.push(context, MaterialPageRoute(builder: (_) => ProfileScreen()));
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => ProfileScreen()),
+    );
   }
 
   void _handleDebugMenu(String value) {
@@ -515,8 +542,6 @@ class _HomeScreenState extends State<HomeScreen> {
         break;
     }
   }
-
-  // ─── Build ────────────────────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
@@ -541,9 +566,7 @@ class _HomeScreenState extends State<HomeScreen> {
             reports,
             fallback: '-',
           );
-          final summaryColor = WeatherConditionHelper.getSummaryColor(
-            majority,
-          );
+          final summaryColor = WeatherConditionHelper.getSummaryColor(majority);
           final clusterKey = _buildClusterKey(reports);
 
           return Stack(
@@ -554,8 +577,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   initialCenter: _mapCenter!,
                   initialZoom: 13,
                   interactionOptions: const InteractionOptions(
-                    flags:
-                        InteractiveFlag.all &
+                    flags: InteractiveFlag.all &
                         ~InteractiveFlag.rotate &
                         ~InteractiveFlag.doubleTapZoom,
                   ),
@@ -567,7 +589,6 @@ class _HomeScreenState extends State<HomeScreen> {
                     subdomains: const ['a', 'b', 'c', 'd'],
                     userAgentPackageName: 'com.raincheck.app',
                   ),
-
                   if (_userLocation != null)
                     MarkerLayer(
                       markers: [
@@ -596,7 +617,6 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                       ],
                     ),
-
                   MarkerClusterLayerWidget(
                     key: ValueKey(clusterKey),
                     options: MarkerClusterLayerOptions(
@@ -611,8 +631,8 @@ class _HomeScreenState extends State<HomeScreen> {
                       builder: (context, markers) {
                         final markerMajority =
                             WeatherConditionHelper.getMajorityFromMarkers(
-                              markers,
-                            );
+                          markers,
+                        );
                         final color = WeatherConditionHelper.getClusterColor(
                           markerMajority,
                         );
@@ -658,7 +678,6 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ],
               ),
-
               SafeArea(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
