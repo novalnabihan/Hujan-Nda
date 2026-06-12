@@ -1,6 +1,3 @@
-//lib/widgets/cluster_detail_sheet.dart
-
-
 import 'package:flutter/material.dart';
 import '../models/report.dart';
 import '../utils/report_freshness_helper.dart';
@@ -16,6 +13,24 @@ class ClusterDetailSheet extends StatelessWidget {
     required this.majorityCondition,
     required this.clusterColor,
   });
+
+  Widget _buildOutlierChip() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF29900).withOpacity(0.12),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: const Text(
+        'Berbeda',
+        style: TextStyle(
+          color: Color(0xFFB26A00),
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -128,6 +143,10 @@ class ClusterDetailSheet extends StatelessWidget {
                                     ),
                                   ),
                                 ),
+                                if (report.isConsistent == false) ...[
+                                  const SizedBox(width: 8),
+                                  _buildOutlierChip(),
+                                ],
                                 const SizedBox(width: 8),
                                 ReportFreshnessHelper.buildChip(
                                   report.timestamp,

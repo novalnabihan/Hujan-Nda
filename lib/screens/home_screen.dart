@@ -5,7 +5,9 @@ import 'package:flutter_map_marker_cluster/flutter_map_marker_cluster.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
-
+import 'dart:async';
+import '../models/fallback_weather.dart';
+import '../services/weather_fallback_service.dart';
 import 'profile_screen.dart';
 import 'public_contributor_screen.dart';
 import '../models/report.dart';
@@ -23,6 +25,7 @@ import '../widgets/home_search_bar.dart';
 import '../widgets/home_top_bar.dart';
 import '../widgets/report_detail_sheet.dart';
 import '../widgets/weather_filter_chips.dart';
+import '../widgets/fallback_weather_marker.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -38,6 +41,11 @@ class _HomeScreenState extends State<HomeScreen> {
   final DebugSeedService _debugSeedService = DebugSeedService();
   final MapController _mapController = MapController();
   final TextEditingController _searchController = TextEditingController();
+
+  final WeatherFallbackService _fallbackService = WeatherFallbackService();
+  final List<FallbackWeather> _fallbackMarkers = [];
+  Timer? _mapIdleDebounce;
+  bool _isFetchingFallback = false;
 
   final CooldownService _cooldownService = kDebugMode
       ? CooldownService(duration: const Duration(seconds: 30))
@@ -67,6 +75,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
     _searchController.dispose();
+    _mapIdleDebounce;
     super.dispose();
   }
 
@@ -90,6 +99,7 @@ class _HomeScreenState extends State<HomeScreen> {
       });
 
       _mapController.move(target, 13);
+      _onMapIdle(target);
     } catch (_) {
       if (!mounted) return;
 
@@ -101,6 +111,7 @@ class _HomeScreenState extends State<HomeScreen> {
       });
 
       _mapController.move(_fallbackCenter, 13);
+      _onMapIdle(_fallbackCenter);
     }
   }
 
@@ -375,6 +386,91 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  void _onMapIdle(LatLng center) {
+  _mapIdleDebounce?.cancel();
+  _mapIdleDebounce = Timer(const Duration(milliseconds: 600), () async {
+    debugPrint(
+          '🗺️ map idle triggered: ${center.latitude}, ${center.longitude}',
+        );
+    if (!mounted) return;
+
+    // Hapus marker expired
+    _fallbackMarkers.removeWhere((m) => m.isExpired);
+
+    // Reverse geocode center untuk dapat area label yang akurat
+    String areaLabel;
+    try {
+      final placemarks = await placemarkFromCoordinates(
+        center.latitude,
+        center.longitude,
+      );
+      final place = placemarks.firstOrNull;
+      areaLabel = place?.subLocality ??
+          place?.locality ??
+          place?.administrativeArea ??
+          '${center.latitude.toStringAsFixed(2)},${center.longitude.toStringAsFixed(2)}';
+    } catch (_) {
+      areaLabel =
+          '${center.latitude.toStringAsFixed(2)},${center.longitude.toStringAsFixed(2)}';
+    }
+
+    // Update label di state supaya UI top bar juga ikut
+    if (mounted) setState(() => _currentAreaLabel = areaLabel);
+
+    // Area yang sama sudah ada markernya? Skip
+    final alreadyExists = _fallbackMarkers.any(
+      (m) => _normalizeArea(m.areaLabel) == _normalizeArea(areaLabel),
+    );
+    if (alreadyExists) return;
+
+    final cacheKey = _fallbackService.buildCacheKey(
+      center.latitude,
+      center.longitude,
+    );
+
+    final cached = _fallbackService.getCached(cacheKey);
+    if (cached != null) {
+      if (mounted) setState(() => _fallbackMarkers.add(cached));
+      return;
+    }
+
+    final hasReports = await _mapService.hasActiveReports(
+      lat: center.latitude,
+      lng: center.longitude,
+    );
+    if (hasReports) return;
+
+    if (mounted) setState(() => _isFetchingFallback = true);
+
+    final result = await _fallbackService.fetchWeather(
+      lat: center.latitude,
+      lng: center.longitude,
+      areaLabel: areaLabel,
+      cacheKey: cacheKey,
+    );
+
+    if (mounted) {
+      setState(() {
+        if (result != null) _fallbackMarkers.add(result);
+        _isFetchingFallback = false;
+      });
+    }
+  });
+}
+
+  
+// Normalisasi sederhana supaya "Panakkukang" == "Kec. Panakkukang"
+String _normalizeArea(String raw) {
+  var s = raw.toLowerCase().trim();
+  for (final prefix in ['kecamatan ', 'kelurahan ', 'kec. ', 'kel. ', 'kab. ', 'kabupaten ']) {
+    if (s.startsWith(prefix)) {
+      s = s.substring(prefix.length).trim();
+      break;
+    }
+  }
+  return s;
+}
+
   void _openContributorProfile(Report report) {
     Navigator.push(
       context,
@@ -523,10 +619,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _openProfileScreen() {
-    Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => ProfileScreen()),
-    );
+    Navigator.push(context, MaterialPageRoute(builder: (_) => ProfileScreen()));
   }
 
   void _handleDebugMenu(String value) {
@@ -576,8 +669,13 @@ class _HomeScreenState extends State<HomeScreen> {
                 options: MapOptions(
                   initialCenter: _mapCenter!,
                   initialZoom: 13,
+                  onPositionChanged: (position, hasGesture) {
+                    if (!hasGesture) return;
+                    _onMapIdle(position.center);
+                  },
                   interactionOptions: const InteractionOptions(
-                    flags: InteractiveFlag.all &
+                    flags:
+                        InteractiveFlag.all &
                         ~InteractiveFlag.rotate &
                         ~InteractiveFlag.doubleTapZoom,
                   ),
@@ -631,8 +729,8 @@ class _HomeScreenState extends State<HomeScreen> {
                       builder: (context, markers) {
                         final markerMajority =
                             WeatherConditionHelper.getMajorityFromMarkers(
-                          markers,
-                        );
+                              markers,
+                            );
                         final color = WeatherConditionHelper.getClusterColor(
                           markerMajority,
                         );
@@ -641,10 +739,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           decoration: BoxDecoration(
                             color: color,
                             shape: BoxShape.circle,
-                            border: Border.all(
-                              color: Colors.white,
-                              width: 3,
-                            ),
+                            border: Border.all(color: Colors.white, width: 3),
                             boxShadow: const [
                               BoxShadow(
                                 color: Colors.black26,
@@ -676,8 +771,59 @@ class _HomeScreenState extends State<HomeScreen> {
                       },
                     ),
                   ),
+                  if (_fallbackMarkers.isNotEmpty)
+                    MarkerLayer(
+                      markers: _fallbackMarkers
+                          .map(
+                            (fw) => Marker(
+                              point: LatLng(fw.lat, fw.lng),
+                              width: 72,
+                              height: 78,
+                              child: FallbackWeatherMarker(weather: fw),
+                            ),
+                          )
+                          .toList(),
+                    ),
                 ],
               ),
+
+              // EXISTING — loading indicator fallback (opsional, saat fetching)
+              if (_isFetchingFallback)
+                Positioned(
+                  top: MediaQuery.of(context).padding.top + 188,
+                  left: 0,
+                  right: 0,
+                  child: Center(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black54,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          ),
+                          SizedBox(width: 8),
+                          Text(
+                            'Mengambil prakiraan...',
+                            style: TextStyle(color: Colors.white, fontSize: 12),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
               SafeArea(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
@@ -703,15 +849,16 @@ class _HomeScreenState extends State<HomeScreen> {
                             setState(() => _selectedFilter = value),
                       ),
                       const SizedBox(height: 10),
-                      AreaSummaryCard(
-                        reports: reports,
-                        selectedFilter: _selectedFilter,
-                        currentAreaLabel: _currentAreaLabel,
-                        majorityCondition: majority,
-                        latestUpdateText: _getLatestUpdateText(reports),
-                        summaryColor: summaryColor,
-                        latestTimestamp: _getLatestTimestamp(reports),
-                      ),
+                      // AreaSummaryCard(
+                      //   reports: reports,
+                      //   selectedFilter: _selectedFilter,
+                      //   currentAreaLabel: _currentAreaLabel,
+                      //   majorityCondition: majority,
+                      //   latestUpdateText: _getLatestUpdateText(reports),
+                      //   summaryColor: summaryColor,
+                      //   latestTimestamp: _getLatestTimestamp(reports),
+                      // ),
+                      // ────────────────────────────────────────────────────────
                     ],
                   ),
                 ),

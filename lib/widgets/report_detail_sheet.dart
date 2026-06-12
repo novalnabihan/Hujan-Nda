@@ -1,5 +1,3 @@
-//lib/widgets/report_detail_sheet.dart
-
 import 'package:flutter/material.dart';
 import '../models/report.dart';
 import '../utils/report_freshness_helper.dart';
@@ -13,6 +11,38 @@ class ReportDetailSheet extends StatelessWidget {
     required this.report,
     required this.onContributorTap,
   });
+
+  Widget _buildOutlierChip() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF29900).withOpacity(0.12),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(
+          color: const Color(0xFFF29900).withOpacity(0.28),
+        ),
+      ),
+      child: const Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.info_outline_rounded,
+            size: 14,
+            color: Color(0xFFF29900),
+          ),
+          SizedBox(width: 6),
+          Text(
+            'Laporan berbeda',
+            style: TextStyle(
+              color: Color(0xFFB26A00),
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -55,6 +85,19 @@ class ReportDetailSheet extends StatelessWidget {
               ReportFreshnessHelper.buildChip(report.timestamp),
             ],
           ),
+          if (report.isConsistent == false) ...[
+            const SizedBox(height: 12),
+            _buildOutlierChip(),
+            const SizedBox(height: 8),
+            Text(
+              'Laporan ini berbeda dari mayoritas laporan di sekitar area ini.',
+              style: TextStyle(
+                fontSize: 13,
+                color: Colors.grey[700],
+                height: 1.4,
+              ),
+            ),
+          ],
           const SizedBox(height: 16),
           Row(
             children: [
