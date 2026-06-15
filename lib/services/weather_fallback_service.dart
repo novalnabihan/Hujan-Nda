@@ -65,8 +65,6 @@ class WeatherFallbackService {
 
       final response = await http.get(uri).timeout(const Duration(seconds: 8));
 
-      debugPrint('🌤️ OWM status: ${response.statusCode}');
-      debugPrint('🌤️ OWM body: ${response.body}');
 
       if (response.statusCode != 200) return null;
 
