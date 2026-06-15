@@ -13,8 +13,9 @@ class FallbackWeatherMarker extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         CustomPaint(
-          painter: _DashedBorderPainter(
-            color: Colors.white.withOpacity(0.6),
+          foregroundPainter: _DashedBorderPainter(
+            // ← pakai foregroundPainter
+            color: const Color(0xFF616161),
             borderRadius: 14,
             dashWidth: 5,
             dashGap: 4,
@@ -23,7 +24,7 @@ class FallbackWeatherMarker extends StatelessWidget {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
             decoration: BoxDecoration(
-              color: const Color(0xFF1E3A4A),
+              color: Colors.white,
               borderRadius: BorderRadius.circular(14),
             ),
             child: Text(
@@ -97,5 +98,7 @@ class _DashedBorderPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _DashedBorderPainter old) =>
-      old.color != color || old.dashWidth != dashWidth || old.dashGap != dashGap;
+      old.color != color ||
+      old.dashWidth != dashWidth ||
+      old.dashGap != dashGap;
 }
