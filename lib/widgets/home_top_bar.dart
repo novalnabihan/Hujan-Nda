@@ -7,14 +7,12 @@ class HomeTopBar extends StatelessWidget {
   final String activeAreaLabel;
   final VoidCallback onProfileTap;
   final VoidCallback onLogoutTap;
-  final ValueChanged<String>? onDebugSelected;
 
   const HomeTopBar({
     super.key,
     required this.activeAreaLabel,
     required this.onProfileTap,
     required this.onLogoutTap,
-    this.onDebugSelected,
   });
 
   @override
@@ -58,36 +56,6 @@ class HomeTopBar extends StatelessWidget {
               ],
             ),
           ),
-          if (kDebugMode) ...[
-            PopupMenuButton<String>(
-              tooltip: 'Debug menu',
-              onSelected: onDebugSelected,
-              itemBuilder: (context) => const [
-                PopupMenuItem(
-                  value: 'seed',
-                  child: Text('Generate Seed Cuaca'),
-                ),
-                PopupMenuItem(
-                  value: 'clear',
-                  child: Text('Hapus Seed Dummy'),
-                ),
-                PopupMenuItem(
-                  value: 'reset_cooldown',
-                  child: Text('Reset Cooldown Saya'),
-                ),
-              ],
-              child: Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: Colors.grey.shade100,
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(Icons.bug_report_outlined, size: 20),
-              ),
-            ),
-            const SizedBox(width: 8),
-          ],
           GestureDetector(
             onTap: onProfileTap,
             child: Container(
