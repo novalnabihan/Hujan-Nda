@@ -19,12 +19,10 @@ import '../services/map_service.dart';
 import '../services/report_service.dart';
 import '../utils/report_freshness_helper.dart';
 import '../utils/weather_condition_helper.dart';
-import '../widgets/area_summary_card.dart';
 import '../widgets/cluster_detail_sheet.dart';
 import '../widgets/home_search_bar.dart';
 import '../widgets/home_top_bar.dart';
 import '../widgets/report_detail_sheet.dart';
-import '../widgets/weather_filter_chips.dart';
 import '../widgets/fallback_weather_marker.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -99,7 +97,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _hasResolvedInitialLocation = true;
       });
 
-      _mapController.move(target, 13);
+      // _mapController.move(target, 13);
       _onMapIdle(target);
     } catch (_) {
       if (!mounted) return;
@@ -111,7 +109,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _hasResolvedInitialLocation = true;
       });
 
-      _mapController.move(_fallbackCenter, 13);
+      // _mapController.move(_fallbackCenter, 13);
       _onMapIdle(_fallbackCenter);
     }
   }
@@ -839,22 +837,9 @@ String _normalizeArea(String raw) {
                         onSearch: _searchLocation,
                       ),
                       const SizedBox(height: 12),
-                      WeatherFilterChips(
-                        options: _filterOptions,
-                        selectedFilter: _selectedFilter,
-                        onSelected: (value) =>
-                            setState(() => _selectedFilter = value),
-                      ),
+       
                       const SizedBox(height: 10),
-                      // AreaSummaryCard(
-                      //   reports: reports,
-                      //   selectedFilter: _selectedFilter,
-                      //   currentAreaLabel: _currentAreaLabel,
-                      //   majorityCondition: majority,
-                      //   latestUpdateText: _getLatestUpdateText(reports),
-                      //   summaryColor: summaryColor,
-                      //   latestTimestamp: _getLatestTimestamp(reports),
-                      // ),
+            
                       // ────────────────────────────────────────────────────────
                     ],
                   ),
