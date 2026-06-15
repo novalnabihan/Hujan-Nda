@@ -4,6 +4,8 @@ import 'package:hujan_nda/screens/home_screen.dart';
 import 'firebase_options.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'screens/login_screen.dart';
+import 'screens/onboarding_screen.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 
 void main() async {
@@ -14,11 +16,16 @@ void main() async {
   await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform
   );
-  runApp(const MyApp());
+
+  final prefs = await SharedPreferences.getInstance();
+  final hasSeenOnboarding = prefs.getBool('has_seen_onboarding') ?? false;
+
+  runApp(MyApp(hasSeenOnboarding: hasSeenOnboarding));
 }
 
 class MyApp extends StatelessWidget{
-  const MyApp ({super.key});
+  final bool hasSeenOnboarding;
+  const MyApp ({super.key, required this.hasSeenOnboarding});
   
   @override
   Widget build(BuildContext context){
@@ -39,6 +46,9 @@ class MyApp extends StatelessWidget{
           }
 
           if (snapshot.hasData){
+            if (!hasSeenOnboarding){
+              return const OnboardingScreen();
+            }
             return const HomeScreen();
           }
 

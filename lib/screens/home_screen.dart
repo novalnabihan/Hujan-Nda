@@ -47,9 +47,10 @@ class _HomeScreenState extends State<HomeScreen> {
   Timer? _mapIdleDebounce;
   bool _isFetchingFallback = false;
 
-  final CooldownService _cooldownService = kDebugMode
-      ? CooldownService(duration: const Duration(seconds: 30))
-      : CooldownService(duration: const Duration(minutes: 30));
+  final CooldownService _cooldownService = CooldownService(
+    duration: const Duration(minutes: 30),
+  );
+  
 
   static const LatLng _fallbackCenter = LatLng(-5.1477, 119.4327);
 
@@ -389,9 +390,6 @@ class _HomeScreenState extends State<HomeScreen> {
   void _onMapIdle(LatLng center) {
   _mapIdleDebounce?.cancel();
   _mapIdleDebounce = Timer(const Duration(milliseconds: 600), () async {
-    debugPrint(
-          '🗺️ map idle triggered: ${center.latitude}, ${center.longitude}',
-        );
     if (!mounted) return;
 
     // Hapus marker expired
@@ -833,7 +831,6 @@ String _normalizeArea(String raw) {
                         activeAreaLabel: _currentAreaLabel,
                         onProfileTap: _openProfileScreen,
                         onLogoutTap: () => _authService.signOut(),
-                        onDebugSelected: _handleDebugMenu,
                       ),
                       const SizedBox(height: 12),
                       HomeSearchBar(
