@@ -40,6 +40,9 @@ class HomeSearchBar extends StatelessWidget {
               onSubmitted: (_) => onSearch(),
               decoration: const InputDecoration(
                 hintText: 'Cari lokasi tujuan, mis. Tamalanrea Makassar',
+                hintStyle: TextStyle(
+                  fontSize: 13,
+                ),
                 border: InputBorder.none,
               ),
             ),
