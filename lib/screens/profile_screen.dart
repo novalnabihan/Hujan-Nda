@@ -41,7 +41,7 @@ class ProfileScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final fallbackDisplayName = (_user?.displayName?.trim().isNotEmpty == true)
         ? _user!.displayName!.trim()
-        : 'Pengguna RainCheck';
+        : 'Pengguna HujanNda';
 
     return Scaffold(
       backgroundColor: const Color(0xFFF6F8FB),

@@ -37,7 +37,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       emoji: '📍',
       title: 'Boleh tahu\nlokasimu?',
       description:
-          'RainCheck butuh lokasimu untuk menampilkan laporan cuaca yang relevan di sekitarmu.',
+          'HujanNda butuh lokasimu untuk menampilkan laporan cuaca yang relevan di sekitarmu.',
       buttonLabel: 'Izinkan & Mulai',
     ),
   ];
