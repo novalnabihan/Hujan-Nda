@@ -88,25 +88,11 @@ class ProfileScreen extends StatelessWidget {
                           children: [
                             Row(
                               children: [
-                                GestureDetector(
-                                  onTap: () => Navigator.pop(context),
-                                  child: Container(
-                                    width: 42,
-                                    height: 42,
-                                    decoration: BoxDecoration(
-                                      color: Colors.white,
-                                      borderRadius: BorderRadius.circular(14),
-                                      boxShadow: const [
-                                        BoxShadow(
-                                          color: Colors.black12,
-                                          blurRadius: 12,
-                                          offset: Offset(0, 4),
-                                        ),
-                                      ],
-                                    ),
-                                    alignment: Alignment.center,
-                                    child: const Icon(Icons.arrow_back_rounded),
-                                  ),
+                                // SESUDAH
+                                IconButton(
+                                  onPressed: () => Navigator.pop(context),
+                                  icon: const Icon(Icons.arrow_back_rounded),
+                                  padding: EdgeInsets.zero,
                                 ),
                                 const SizedBox(width: 12),
                                 const Expanded(
