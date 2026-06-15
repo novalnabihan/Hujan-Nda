@@ -64,6 +64,8 @@ class DefaultFirebaseOptions {
     messagingSenderId: '355580563547',
     projectId: 'hujan-nda',
     storageBucket: 'hujan-nda.firebasestorage.app',
+    androidClientId: '355580563547-aguru1ajtargs0dgkuhur55fl0e2598q.apps.googleusercontent.com',
+    iosClientId: '355580563547-ru0aam8vkj96k43gns3potonmmqcmdr5.apps.googleusercontent.com',
     iosBundleId: 'com.example.hujanNda',
   );
 

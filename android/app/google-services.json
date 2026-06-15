@@ -7,31 +7,25 @@
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:355580563547:android:b8e839996428c50b18af7e",
-        "android_client_info": {
-          "package_name": "com.example.hujan_nda"
-        }
-      },
-      "oauth_client": [],
-      "api_key": [
-        {
-          "current_key": "AIzaSyCnv1rv9nQtCa8_RLnqH4z2W9AXisD9tJk"
-        }
-      ],
-      "services": {
-        "appinvite_service": {
-          "other_platform_oauth_client": []
-        }
-      }
-    },
-    {
-      "client_info": {
         "mobilesdk_app_id": "1:355580563547:android:2787c52a332584b718af7e",
         "android_client_info": {
           "package_name": "com.raincheck.app"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "355580563547-aguru1ajtargs0dgkuhur55fl0e2598q.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.raincheck.app",
+            "certificate_hash": "c9358f9d77318b6f16c25edd76fded8b9c92e436"
+          }
+        },
+        {
+          "client_id": "355580563547-0579qkcs8gv4nh2jg9to80qli4kohavn.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyCnv1rv9nQtCa8_RLnqH4z2W9AXisD9tJk"
@@ -39,7 +33,19 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "355580563547-0579qkcs8gv4nh2jg9to80qli4kohavn.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "355580563547-ru0aam8vkj96k43gns3potonmmqcmdr5.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.example.hujanNda"
+              }
+            }
+          ]
         }
       }
     }
